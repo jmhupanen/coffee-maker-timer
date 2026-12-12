@@ -8,7 +8,7 @@ let coffeeMat, coffeeSurfaceMat, dripMat;
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, dripMesh, carafeGroup;
 let waterMesh;
 const steamParticles = [];
-let spray;
+let spray, lastSteamTime;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -152,9 +152,9 @@ function resetSteam(sp, scatter = false) {
     scatter ? spray.y + Math.random() * 0.9 : spray.y + 0.05,
     spray.z + (Math.random() - 0.5) * 0.2
   );
-  sp.userData.vy = 0.006 + Math.random() * 0.006;
-  sp.userData.vx = (Math.random() - 0.5) * 0.003;
-  sp.userData.vz = (Math.random() - 0.5) * 0.003;
+  sp.userData.vy = 0.36 + Math.random() * 0.36;
+  sp.userData.vx = (Math.random() - 0.5) * 0.18;
+  sp.userData.vz = (Math.random() - 0.5) * 0.18;
   sp.userData.maxY = spray.y + 0.9 + Math.random() * 0.5;
 }
 
@@ -213,15 +213,23 @@ function animateStream(active) {
 }
 
 function animateSteam(active) {
-  if (!active) { steamParticles.forEach(sp => { sp.visible = false; }); return; }
+  if (!active) {
+    lastSteamTime = undefined;
+    steamParticles.forEach(sp => { sp.visible = false; });
+    return;
+  }
+  // Use real seconds independent of brew speed, limiting jumps after a hidden tab.
+  const now = performance.now();
+  const dt = Math.min((now - (lastSteamTime ?? now)) / 1000, 0.1);
+  lastSteamTime = now;
   steamParticles.forEach(sp => {
     sp.visible = true;
-    sp.position.y += sp.userData.vy;
-    sp.position.x += sp.userData.vx;
-    sp.position.z += sp.userData.vz;
+    sp.position.y += sp.userData.vy * dt;
+    sp.position.x += sp.userData.vx * dt;
+    sp.position.z += sp.userData.vz * dt;
+    if (sp.position.y > sp.userData.maxY) resetSteam(sp);
     const t = (sp.position.y - spray.y) / (sp.userData.maxY - spray.y);
     sp.material.opacity = t < 0.25 ? (t / 0.25) * 0.36 : (1 - t) * 0.36;
-    if (sp.position.y > sp.userData.maxY) resetSteam(sp);
   });
 }
 
@@ -239,6 +247,7 @@ export function animate({ phase, elapsed }) {
 }
 
 export function resetAnimation() {
+  lastSteamTime = undefined;
   if (dripMesh) { dripMesh.visible = false; dripMat.opacity = 0; }
   steamParticles.forEach(sp => { sp.visible = false; resetSteam(sp, true); });
 }

@@ -6,7 +6,25 @@ import { DRACOLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/DRACOLo
 let renderer, camera, scene, controls;
 const bodyMeshes = [];   // model meshes that respond to colour swatches
 
-export function initScene() {
+let framePending = false;
+let onFrame;
+
+export function requestRender() {
+  if (framePending) return;
+  framePending = true;
+  requestAnimationFrame(render);
+}
+
+function render() {
+  // Damping can emit another change during update, scheduling the next frame.
+  framePending = false;
+  onFrame();
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+export function initScene(onTick) {
+  onFrame = onTick;
   const canvas = document.getElementById('threejs-canvas');
   const wrapper = document.getElementById('canvas-wrapper');
 
@@ -80,25 +98,17 @@ export function initScene() {
   controls.maxPolarAngle = Math.PI * 0.84;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
+  controls.addEventListener('change', requestRender);
 
   const resize = () => {
     const w = wrapper.clientWidth, h = wrapper.clientHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    requestRender();
   };
   new ResizeObserver(resize).observe(wrapper);
   resize();
-}
-
-export function runLoop(onFrame) {
-  function tick() {
-    requestAnimationFrame(tick);
-    onFrame();
-    controls.update();
-    renderer.render(scene, camera);
-  }
-  tick();
 }
 
 export function loadModel(onReady, onError) {
@@ -111,6 +121,7 @@ export function loadModel(onReady, onError) {
     gltf => {
       dracoLoader.dispose();
       onReady(prepareModel(gltf.scene));
+      requestRender();
     },
     (xhr) => console.log(`Loading model… ${Math.round(xhr.loaded / xhr.total * 100)}%`),
     err => {
@@ -288,4 +299,5 @@ function prepareModel(model) {
 export function setMachineColor(hexStr) {
   const col = new THREE.Color(hexStr);
   bodyMeshes.forEach(m => { if (m.material?.color) m.material.color.set(col); });
+  requestRender();
 }

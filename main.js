@@ -1,4 +1,4 @@
-import { initScene, loadModel, runLoop, setMachineColor } from './scene.js';
+import { initScene, loadModel, requestRender, setMachineColor } from './scene.js';
 import { initAnimation, updateFill, animate, resetAnimation } from './animation.js';
 import * as timer from './timer.js';
 import * as audio from './audio.js';
@@ -7,6 +7,7 @@ import * as ui from './ui.js';
 function renderProgress(state) {
   ui.showProgress(state);
   updateFill(state);
+  requestRender();
 }
 
 function changeCups(delta) {
@@ -40,6 +41,7 @@ function startBrew() {
   scheduleCompletion();
   audio.startHum();
   ui.showStarted();
+  requestRender();
 }
 
 function resetBrew() {
@@ -78,11 +80,12 @@ function retryModel() {
   }, ui.showLoadError);
 }
 
-initScene();
+initScene(tick);
 ui.initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed, retryModel });
 retryModel();
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) tick();
 });
-ui.showCups(timer.getState());
-runLoop(tick);
+const initialState = timer.getState();
+ui.showCups(initialState);
+renderProgress(initialState);

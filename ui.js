@@ -1,7 +1,6 @@
 import { MIN_CUPS, MAX_CUPS } from './timer.js';
 
 function formatTime(s) {
-  s = Math.max(0, Math.ceil(s));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
@@ -22,7 +21,6 @@ export function showPhase(next) {
   if (next === 'done') {
     document.getElementById('done-overlay').classList.remove('hidden');
     document.getElementById('timer').classList.add('done');
-    document.getElementById('timer').textContent = '00:00';
     const button = document.getElementById('start-btn');
     button.disabled = true;
     button.classList.remove('brewing');
@@ -31,11 +29,30 @@ export function showPhase(next) {
   }
 }
 
+let lastSeconds, lastFill, lastWidth, lastProgress;
+
 export function showProgress({ remaining, progress, fill }) {
-  document.getElementById('timer').textContent = formatTime(remaining);
-  document.getElementById('fill-pct').textContent = `${Math.round(fill * 100)}%`;
-  document.getElementById('progress-fill').style.width = `${progress * 100}%`;
-  document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', Math.round(progress * 100));
+  const seconds = Math.ceil(remaining);
+  const fillPct = Math.round(fill * 100);
+  const width = Math.round(progress * 1000) / 10;
+  const progressPct = Math.round(progress * 100);
+
+  if (seconds !== lastSeconds) {
+    document.getElementById('timer').textContent = formatTime(seconds);
+    lastSeconds = seconds;
+  }
+  if (fillPct !== lastFill) {
+    document.getElementById('fill-pct').textContent = `${fillPct}%`;
+    lastFill = fillPct;
+  }
+  if (width !== lastWidth) {
+    document.getElementById('progress-fill').style.width = `${width}%`;
+    lastWidth = width;
+  }
+  if (progressPct !== lastProgress) {
+    document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', progressPct);
+    lastProgress = progressPct;
+  }
 }
 
 export function showStarted() {
@@ -69,7 +86,6 @@ function updateCupButtons(cups) {
 export function showCups({ cups, totalTime }) {
   updateCupButtons(cups);
   document.getElementById('cup-count').textContent = cups;
-  document.getElementById('timer').textContent = formatTime(totalTime);
   const m = Math.floor(totalTime / 60), s = totalTime % 60;
   document.getElementById('brew-time-hint').textContent =
     `Total brew time: ${m}m${s ? ' ' + s + 's' : ''}`;
