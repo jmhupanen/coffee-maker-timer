@@ -9,6 +9,8 @@ let cups = 6;
 let elapsed = 0;
 let phase = 'idle';
 let speed = 1;
+let segmentStart;
+let segmentElapsed;
 
 function duration() {
   return PREHEAT + cups * PER_CUP;
@@ -17,7 +19,7 @@ function duration() {
 export function getState() {
   const totalTime = duration();
   return {
-    cups, phase, elapsed, totalTime,
+    cups, phase, elapsed, totalTime, speed,
     remaining: totalTime - elapsed,
     progress: elapsed / totalTime,
     fill: Math.max(0, elapsed - PREHEAT) / (totalTime - PREHEAT),
@@ -29,12 +31,18 @@ export function changeCups(delta) {
   cups = Math.max(MIN_CUPS, Math.min(MAX_CUPS, cups + delta));
 }
 
-export function setSpeed(multiplier) {
+export function setSpeed(multiplier, now = performance.now()) {
+  const state = advance(now);
+  segmentStart = now;
+  segmentElapsed = elapsed;
   speed = multiplier;
+  if (state) return { ...state, speed };
 }
 
 export function start() {
   elapsed = 0;
+  segmentStart = performance.now();
+  segmentElapsed = 0;
   phase = 'heating';
 }
 
@@ -44,11 +52,11 @@ export function reset() {
 }
 
 // Return a snapshot only while advancing, including the final frame once.
-export function advance(seconds) {
+export function advance(now = performance.now()) {
   if (phase === 'idle' || phase === 'done') return;
   const totalTime = duration();
   const previousPhase = phase;
-  elapsed = Math.min(totalTime, elapsed + seconds * speed);
+  elapsed = Math.min(totalTime, segmentElapsed + (now - segmentStart) * speed / 1000);
   if (elapsed >= totalTime) phase = 'done';
   else if (elapsed >= totalTime - 5) phase = 'finishing';
   else if (elapsed >= PREHEAT) phase = 'brewing';

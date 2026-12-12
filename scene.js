@@ -3,10 +3,10 @@ import { OrbitControls } from 'https://esm.sh/three@0.168.0/addons/controls/Orbi
 import { GLTFLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/DRACOLoader.js';
 
-let renderer, camera, scene, controls, clock;
+let renderer, camera, scene, controls;
 const bodyMeshes = [];   // model meshes that respond to colour swatches
 
-export function initScene(onReady) {
+export function initScene() {
   const canvas = document.getElementById('threejs-canvas');
   const wrapper = document.getElementById('canvas-wrapper');
 
@@ -81,8 +81,6 @@ export function initScene(onReady) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
 
-  clock = new THREE.Clock();
-
   const resize = () => {
     const w = wrapper.clientWidth, h = wrapper.clientHeight;
     renderer.setSize(w, h, false);
@@ -91,29 +89,35 @@ export function initScene(onReady) {
   };
   new ResizeObserver(resize).observe(wrapper);
   resize();
-  loadModel(onReady);
 }
 
 export function runLoop(onFrame) {
   function tick() {
     requestAnimationFrame(tick);
-    onFrame(clock.getDelta());
+    onFrame();
     controls.update();
     renderer.render(scene, camera);
   }
   tick();
 }
 
-function loadModel(onReady) {
+export function loadModel(onReady, onError) {
   const dracoLoader = new DRACOLoader();
   dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
   const loader = new GLTFLoader();
   loader.setDRACOLoader(dracoLoader);
   loader.load(
     'moccamaster-optimized.glb',
-    gltf => onReady(prepareModel(gltf.scene)),
+    gltf => {
+      dracoLoader.dispose();
+      onReady(prepareModel(gltf.scene));
+    },
     (xhr) => console.log(`Loading model… ${Math.round(xhr.loaded / xhr.total * 100)}%`),
-    (err) => console.error('GLB load error:', err)
+    err => {
+      dracoLoader.dispose();
+      console.error('GLB load error:', err);
+      onError();
+    }
   );
 }
 

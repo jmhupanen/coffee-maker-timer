@@ -1,5 +1,6 @@
 let audioCtx = null;
 let humSrc = null;
+let humRequested = false;
 let humGain = null;
 let audioBuffers = {};
 let audioLoadPromise = null;
@@ -58,13 +59,15 @@ function startHumSynth() {
 export function startHum() {
   initAudio();
   if (!audioCtx || humSrc) return;
+  humRequested = true;
   audioLoadPromise.then(() => {
-    if (humSrc) return;
+    if (!humRequested || humSrc) return;
     audioBuffers.hum ? startHumReal() : startHumSynth();
   });
 }
 
 export function stopHum() {
+  humRequested = false;
   if (!humSrc) return;
   humGain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.7);
   const src = humSrc; humSrc = null;

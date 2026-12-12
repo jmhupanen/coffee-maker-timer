@@ -23,7 +23,11 @@ export function showPhase(next) {
     document.getElementById('done-overlay').classList.remove('hidden');
     document.getElementById('timer').classList.add('done');
     document.getElementById('timer').textContent = '00:00';
-    document.getElementById('start-btn').disabled = true;
+    const button = document.getElementById('start-btn');
+    button.disabled = true;
+    button.classList.remove('brewing');
+    document.getElementById('start-icon').textContent = '✓';
+    document.getElementById('start-label').textContent = 'Coffee ready!';
   }
 }
 
@@ -78,11 +82,22 @@ export function showCups({ cups, totalTime }) {
   }
 }
 
+export function showLoading() {
+  document.getElementById('load-error').hidden = true;
+  document.querySelector('.loader-spinner').hidden = false;
+}
+
+export function showLoadError() {
+  document.querySelector('.loader-spinner').hidden = true;
+  document.getElementById('load-error').hidden = false;
+}
+
 export function hideLoading() {
   document.getElementById('loading-overlay').classList.add('hidden');
 }
 
-export function initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed }) {
+export function initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed, retryModel }) {
+  document.getElementById('retry-model').addEventListener('click', retryModel);
   document.getElementById('cup-dec').addEventListener('click', () => changeCups(-1));
   document.getElementById('cup-inc').addEventListener('click', () => changeCups(1));
   document.getElementById('start-btn').addEventListener('click', startBrew);

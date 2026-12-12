@@ -117,6 +117,9 @@ body {
 }
 #loading-overlay.hidden { opacity: 0; pointer-events: none; }
 
+#load-error { text-align: center; }
+#retry-model { margin-top: 12px; }
+
 .loader-spinner {
   width: 40px; height: 40px;
   border: 3px solid rgba(255,160,0,0.2);
@@ -312,7 +315,7 @@ body {
   animation: none;
 }
 .btn-primary:active:not(:disabled) { transform: translateY(0); }
-.btn-primary.brewing { animation: none; }
+.btn-primary:disabled { animation: none; }
 
 @keyframes pulse-glow {
   0%, 100% { box-shadow: 0 4px 20px rgba(245,158,11,0.35); }

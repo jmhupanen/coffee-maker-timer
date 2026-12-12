@@ -229,6 +229,7 @@ export function animate({ phase, elapsed }) {
   if (!spray) return;
   if (phase === 'done') {
     animateStream(false);
+    animateSteam(false);
     return;
   }
   const streamOn = phase === 'brewing' || phase === 'finishing';

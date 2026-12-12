@@ -1,4 +1,4 @@
-import { initScene, runLoop, setMachineColor } from './scene.js';
+import { initScene, loadModel, runLoop, setMachineColor } from './scene.js';
 import { initAnimation, updateFill, animate, resetAnimation } from './animation.js';
 import * as timer from './timer.js';
 import * as audio from './audio.js';
@@ -16,13 +16,34 @@ function changeCups(delta) {
   renderProgress(state);
 }
 
+let completionTimeout;
+
+function scheduleCompletion() {
+  clearTimeout(completionTimeout);
+  const { remaining, speed } = timer.getState();
+  completionTimeout = setTimeout(() => {
+    const state = tick();
+    // A browser timeout can fire slightly before the deadline.
+    if (state?.remaining > 0) scheduleCompletion();
+  }, Math.ceil(remaining * 1000 / speed));
+}
+
+function setSpeed(multiplier) {
+  const state = timer.setSpeed(multiplier);
+  if (!state) return;
+  renderBrew(state);
+  if (state.phase !== 'done') scheduleCompletion();
+}
+
 function startBrew() {
   timer.start();
+  scheduleCompletion();
   audio.startHum();
   ui.showStarted();
 }
 
 function resetBrew() {
+  clearTimeout(completionTimeout);
   timer.reset();
   audio.stopHum();
   resetAnimation();
@@ -31,23 +52,37 @@ function resetBrew() {
   renderProgress(state);
 }
 
-function tick(seconds) {
-  const state = timer.advance(seconds);
-  if (!state) return;
+function tick() {
+  const state = timer.advance();
+  if (state) renderBrew(state);
+  return state;
+}
+
+function renderBrew(state) {
   renderProgress(state);
   animate(state);
   if (state.phaseChanged) ui.showPhase(state.phase);
   if (state.phase === 'done') {
+    clearTimeout(completionTimeout);
     audio.stopHum();
     audio.playDoneChime();
   }
 }
 
-initScene(model => {
-  initAnimation(model);
-  updateFill(timer.getState());
-  ui.hideLoading();
+function retryModel() {
+  ui.showLoading();
+  loadModel(model => {
+    initAnimation(model);
+    if (!tick()) updateFill(timer.getState());
+    ui.hideLoading();
+  }, ui.showLoadError);
+}
+
+initScene();
+ui.initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed, retryModel });
+retryModel();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) tick();
 });
-ui.initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed: timer.setSpeed });
 ui.showCups(timer.getState());
 runLoop(tick);

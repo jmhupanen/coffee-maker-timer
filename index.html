@@ -28,6 +28,10 @@
         <canvas id="threejs-canvas"></canvas>
         <div id="loading-overlay">
           <div class="loader-spinner"></div>
+          <div id="load-error" hidden>
+            <p role="alert">Couldn’t load the coffee maker.</p>
+            <button type="button" class="btn btn-primary" id="retry-model">Retry</button>
+          </div>
         </div>
         <div id="done-overlay" class="hidden">
           <div class="done-content">
