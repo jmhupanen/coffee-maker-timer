@@ -7,6 +7,16 @@ const CARAFE_HEIGHT_PER_CUP = 1 / 12;  // Fraction of the liquid mesh, leaving h
 let coffeeMat, coffeeSurfaceMat, dripMat;
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, dripMesh, carafeGroup;
 let waterMesh;
+let coffeeProfile;
+const SEGMENTS = 64;
+
+// Inner glass cross-section measured from Pan, with clearance for the facets.
+// Each pair is [height above the floor, radius] at the scene's model scale.
+const BASE = [
+  [0, 0.455], [0.0023, 0.465], [0.0088, 0.472], [0.0177, 0.475],
+  [0.0347, 0.4755], [0.0444, 0.478], [0.0532, 0.484],
+  [0.0586, 0.492], [0.0868, 0.569], [0.0974, 0.582], [0.1135, 0.587],
+];
 const steamParticles = [];
 let spray, lastFrame;
 let animationTime = 0;
@@ -34,39 +44,22 @@ export function initAnimation({ scene, tank, spray: sprayPosition, lidY, carafeC
   carafeGroup.position.copy(carafeCenter);
   scene.add(carafeGroup);
 
-  // Coffee liquid cylinder — height derived from inner carafe body bounds
   const carafeH = Math.min(fillHeight, 1.2);
-  coffeeMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(carafeRadius, carafeRadius, carafeH, 24),
-    coffeeMat
-  );
+  const scale = carafeRadius / BASE.at(-1)[1];
+  coffeeProfile = [
+    new THREE.Vector2(0, 0),
+    ...BASE.map(([y, radius]) => new THREE.Vector2(radius * scale, y * scale)),
+    new THREE.Vector2(carafeRadius, carafeH),
+  ];
+  const body = new THREE.LatheGeometry(coffeeProfile, SEGMENTS);
+  body.computeBoundingSphere();
+  coffeeMesh = new THREE.Mesh(body, coffeeMat);
   coffeeMesh.visible = false;
-  coffeeMesh.scale.y = 0.001;
   coffeeMesh.position.y = -carafeH / 2;
   carafeGroup.add(coffeeMesh);
   carafeGroup.userData.h = carafeH;
 
-  // Rippling liquid surface disc — multi-ring so inner vertices exist for the wave
-  const rings = 20, segs = 64;
-  const rPos = [], rNrm = [], rIdx = [];
-  for (let r = 0; r <= rings; r++) {
-    const rf = r / rings;
-    for (let s = 0; s <= segs; s++) {
-      const theta = (s / segs) * Math.PI * 2;
-      rPos.push(Math.cos(theta) * rf * carafeRadius, 0, Math.sin(theta) * rf * carafeRadius);
-      rNrm.push(0, 1, 0);
-    }
-  }
-  for (let r = 0; r < rings; r++) {
-    for (let s = 0; s < segs; s++) {
-      const a = r * (segs + 1) + s, b = (r + 1) * (segs + 1) + s;
-      rIdx.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  coffeeSurfaceGeo = new THREE.BufferGeometry();
-  coffeeSurfaceGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
-  coffeeSurfaceGeo.setAttribute('normal', new THREE.Float32BufferAttribute(rNrm, 3));
-  coffeeSurfaceGeo.setIndex(rIdx);
+  coffeeSurfaceGeo = new THREE.RingGeometry(0, 1, SEGMENTS, 20).rotateX(-Math.PI / 2);
   coffeeSurfaceMesh = new THREE.Mesh(coffeeSurfaceGeo, coffeeSurfaceMat);
   coffeeSurfaceMesh.visible = false;
   carafeGroup.add(coffeeSurfaceMesh);
@@ -170,20 +163,37 @@ function tankFill(remainingCups) {
   return (height - TANK_LEVELS[0]) / TANK_DEPTH;
 }
 
+// Clip the lathe at the waterline so the foot never stretches as coffee rises.
+function setCoffeeLevel(height) {
+  const pos = coffeeMesh.geometry.attributes.position;
+  let radius = 0;
+  for (let j = 1; j < coffeeProfile.length; j++) {
+    const point = coffeeProfile[j];
+    const prev = coffeeProfile[j - 1];
+    if (point.y <= height) radius = point.x;
+    else if (prev.y < height) radius = lerp(prev.x, point.x, (height - prev.y) / (point.y - prev.y));
+
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const angle = i * Math.PI * 2 / SEGMENTS;
+      pos.setXYZ(i * coffeeProfile.length + j, Math.sin(angle) * radius,
+        Math.min(height, point.y), Math.cos(angle) * radius);
+    }
+  }
+  pos.needsUpdate = true;
+  coffeeSurfaceMesh.position.y = coffeeMesh.position.y + height;
+  coffeeSurfaceMesh.scale.set(radius, Math.min(height / 0.007, 1), radius);
+}
+
 export function updateFill({ cups, fill }) {
   if (coffeeMesh && carafeGroup) {
     const h = carafeGroup.userData.h ?? 2.0;
     const effectiveFill = fill * cups * CARAFE_HEIGHT_PER_CUP;
     const col = lerpHex(0x1e0a03, 0x0d0401, fill);
     coffeeMesh.visible = fill > 0.001;
-    coffeeMesh.scale.y = Math.max(0.001, effectiveFill);
-    coffeeMesh.position.y = -h / 2 + effectiveFill * h / 2;
+    coffeeSurfaceMesh.visible = coffeeMesh.visible;
+    if (coffeeMesh.visible) setCoffeeLevel(effectiveFill * h);
     coffeeMat.color.setHex(col);
-    if (coffeeSurfaceMesh) {
-      coffeeSurfaceMesh.visible = fill > 0.001;
-      coffeeSurfaceMesh.position.y = -h / 2 + effectiveFill * h + 0.002;
-      coffeeSurfaceMat.color.setHex(col);
-    }
+    coffeeSurfaceMat.color.setHex(col);
   }
 
   if (waterMesh) {
@@ -200,7 +210,7 @@ function animateSurface() {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const dist = Math.sqrt(x * x + z * z);
-    pos.setY(i, Math.sin(dist * 12 - now * 2.5) * 0.007);
+    pos.setY(i, Math.sin(dist * coffeeSurfaceMesh.scale.x * 12 - now * 2.5) * 0.007 * (1 - dist));
   }
   pos.needsUpdate = true;
 }

@@ -135,7 +135,7 @@ export function loadModel(onReady, onError) {
 function prepareModel(model) {
   const spray = new THREE.Vector3();   // sprayhead world position
   let lidY = 0;                 // world Y of carafe lid top
-  let carafeRadius = 0.5;               // inner radius of carafe glass (derived from mesh)
+  let carafeRadius = 0.5;               // usable radius inside the carafe glass
   let fillHeight = 1.0;              // usable fill height, computed after model loads
   const carafeCenter = new THREE.Vector3();  // carafe group centre (world)
 
@@ -174,7 +174,6 @@ function prepareModel(model) {
 
   // ── Second traverse — accurate world positions now ────────────────────────
   const glassCandidates = [];
-  const cylCandidates = [];   // opaque, roughly-circular XZ — used to refine carafe center
 
   model.traverse(child => {
     if (!child.isMesh) return;
@@ -204,12 +203,6 @@ function prepareModel(model) {
         name: child.name, mesh: child, box: mb, center: mc,
         vol: ms.x * ms.y * ms.z
       });
-    } else {
-      // Collect opaque cylindrical meshes in the lower 65% for center-refinement
-      const minXZ = Math.min(ms.x, ms.z), maxXZ = Math.max(ms.x, ms.z);
-      if (mc.y < box.max.y * 0.65 && minXZ > 0.5 && maxXZ / minXZ < 1.25) {
-        cylCandidates.push({ center: mc.clone(), xz: minXZ, minY: mb.min.y });
-      }
     }
   });
 
@@ -223,12 +216,7 @@ function prepareModel(model) {
   if (carafeHit) {
     console.log(`[carafe] using glass mesh "${carafeHit.name}"  vol=${carafeHit.vol.toFixed(4)}`);
     lidY = carafeHit.box.max.y;
-    const cs = carafeHit.box.getSize(new THREE.Vector3());
-    // The smaller XZ dimension is the true glass diameter; the larger contains the handle
-    const glassD = Math.min(cs.x, cs.z);
-    carafeRadius = glassD / 2 * 0.62;
     carafeCenter.copy(carafeHit.center);
-    fillHeight = Math.min(lidY - 0.18, 1.2);  // default from glass mesh
 
     // Algebraic circle fit on glass mesh vertices (mid-section only, avoids spout/lid bias)
     {
@@ -260,24 +248,11 @@ function prepareModel(model) {
       }
     }
 
-    // Refine using nearest opaque cylindrical mesh (visible plastic carafe shell)
-    const innerCandidates = cylCandidates.filter(c => {
-      const dxz = Math.hypot(c.center.x - carafeCenter.x, c.center.z - carafeCenter.z);
-      const dy = Math.abs(c.center.y - carafeCenter.y);
-      return dxz < 0.35 && dy < 0.45 && c.xz < glassD * 0.95 && c.xz > glassD * 0.45;
-    });
-    console.log('[cyl candidates]', innerCandidates.map(c =>
-      `ctr=(${c.center.x.toFixed(2)},${c.center.y.toFixed(2)},${c.center.z.toFixed(2)}) xz=${c.xz.toFixed(2)} minY=${c.minY.toFixed(2)}`
-    ).join(' | '));
-    const inner = innerCandidates.sort((a, b) => a.xz - b.xz)[0];  // smallest = inner body
-
-    if (inner) {
-      // XZ comes from circle fit above; only use inner body for Y (fill height anchoring)
-      const fillTop = lidY - 0.1;
-      carafeCenter.y = (inner.minY + fillTop) / 2;
-      fillHeight = fillTop - inner.minY;
-      console.log(`[carafe] fill h=${fillHeight.toFixed(2)}  ctr=(${carafeCenter.toArray().map(v => v.toFixed(2))})`);
-    }
+    // Pan's inner floor sits 0.0194 above the glass base at TARGET_H = 3.6.
+    const floor = carafeHit.box.min.y + 0.021;
+    carafeRadius = 0.587; // Inside the 32-sided glass wall (inner radius 0.5908).
+    fillHeight = lidY - 0.1 - floor;
+    carafeCenter.y = floor + fillHeight / 2;
     spray.set(carafeCenter.x, box.max.y * 0.87, carafeCenter.z);
   } else {
     // Fallback: carafe lives in the front third of the model depth

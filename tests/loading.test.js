@@ -25,7 +25,7 @@ test('reset cancels pending audio and a late model reflects the next completed b
   assert.equal(element('timer').textContent, '00:00');
   assert.equal(element('fill-pct').textContent, '100%');
   assert.equal(coffee.visible, true);
-  assert.equal(coffee.scale.y, 0.5);
+  assert.equal(surface.position.y, -0.5 + 0.5);
   assert.equal(surface.visible, true);
   assert.equal(water.visible, false);
   assert.equal(water.morphTargetInfluences[0], 1);
