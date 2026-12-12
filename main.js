@@ -2,11 +2,16 @@ import * as THREE from 'https://esm.sh/three@0.168.0';
 import { OrbitControls } from 'https://esm.sh/three@0.168.0/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/DRACOLoader.js';
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 const PREHEAT = 30;
 const PER_CUP = 33;
 const MIN_CUPS = 1;
-const MAX_CUPS = 12;
+// Tank-local Y in mm at the floor and the 2, 4, 6, 8 and 10 cup lines in Measurements.
+const TANK_LEVELS = [196.4, 210.987, 230.234, 249.094, 266.253, 282.563];
+const TANK_DEPTH = 91;
+const MAX_CUPS = 2 * (TANK_LEVELS.length - 1);
+const CARAFE_HEIGHT_PER_CUP = 1 / 12;  // Fraction of the liquid mesh, leaving headroom at 10 cups.
 
 // ── App state ─────────────────────────────────────────────────────────────────
 let cups = 6;
@@ -21,6 +26,7 @@ let speedMult = 1;
 let renderer, camera, scene, controls, clock;
 let coffeeMat, coffeeSurfaceMat, dripMat;
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, dripMesh, carafeGroup;
+let waterMesh;
 const steamParticles = [];
 const bodyMeshes = [];   // model meshes that respond to colour swatches
 
@@ -320,7 +326,13 @@ function onModelLoaded(gltf) {
   console.log(`[overlay] CARAFE_LID_Y=${CARAFE_LID_Y.toFixed(2)}  CARAFE_CTR=(${CARAFE_CTR.toArray().map(v => v.toFixed(2))})`);
 
   buildOverlayObjects();
+  const tank = model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Watr.Tank'));
+  if (tank) {
+    waterMesh = buildTankWater();
+    tank.add(waterMesh);
+  }
   modelReady = true;
+  updateCupUI();
   document.getElementById('loading-overlay').classList.add('hidden');
 }
 
@@ -390,6 +402,55 @@ function buildOverlayObjects() {
   }
 }
 
+// Inner dimensions of Watr.Tank in millimetres, inset slightly from the walls.
+function buildTankWater() {
+  const shape = new THREE.Shape();
+  const radius = 20;
+  const corners = [[48.6, 32.4], [-48.6, 32.4], [-48.6, -32.4], [48.6, -32.4]];
+  corners.forEach(([x, y], i) => {
+    const start = i * Math.PI / 2;
+    shape.absarc(x, y, radius, start, start + Math.PI / 2);
+  });
+  shape.closePath();
+
+  // Leave the central tube clear. Shape Y points toward negative tank Z.
+  const tube = new THREE.Path();
+  tube.absarc(0, 2.1, 15.5, 0, Math.PI * 2, true);
+  shape.holes.push(tube);
+
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: TANK_DEPTH, bevelEnabled: false });
+  const position = geometry.attributes.position;
+  const empty = position.clone();
+  for (let i = 0; i < position.count; i++) {
+    if (position.getZ(i) === 0) continue;
+    const x = position.getX(i), y = position.getY(i);
+    empty.setZ(i, 0);
+    // Widen the top rim along the tank's taper, keeping the tube vertical.
+    if (Math.hypot(x, y - 2.1) > 16) {
+      position.setXY(i, x + Math.sign(x) * 6.5, y + Math.sign(y) * 10.2);
+    }
+  }
+  geometry.computeVertexNormals();
+  // Interpolating toward the empty shape keeps the floor fixed at every level.
+  geometry.morphAttributes.position = [empty];
+
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x82caff,
+    roughness: 0.05,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false
+  });
+
+  const mesh = new THREE.Mesh(geometry, waterMat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.scale.setScalar(0.001);
+  mesh.position.set(0, TANK_LEVELS[0] / 1000, 0.14443);
+  mesh.visible = false;
+  return mesh;
+}
+
 // ── Steam helpers ─────────────────────────────────────────────────────────────
 function resetSteam(sp, scatter = false) {
   sp.position.set(
@@ -404,13 +465,21 @@ function resetSteam(sp, scatter = false) {
 }
 
 // ── Animation helpers ─────────────────────────────────────────────────────────
+function tankFill(remainingCups) {
+  // Interpolate between marks as the tapered tank drains.
+  const mark = remainingCups / 2;
+  const lower = Math.floor(mark);
+  const height = lerp(TANK_LEVELS[lower], TANK_LEVELS[Math.ceil(mark)], mark - lower);
+  return (height - TANK_LEVELS[0]) / TANK_DEPTH;
+}
+
 function updateFill(progress) {
   const heatingFrac = PREHEAT / totalTime;
   const fillP = clamp((progress - heatingFrac) / (1 - heatingFrac), 0, 1);
 
   if (coffeeMesh && carafeGroup) {
     const h = carafeGroup.userData.h ?? 2.0;
-    const effectiveFill = fillP * (cups / MAX_CUPS);
+    const effectiveFill = fillP * cups * CARAFE_HEIGHT_PER_CUP;
     const col = lerpHex(0x1e0a03, 0x0d0401, fillP);
     coffeeMesh.visible = fillP > 0.001;
     coffeeMesh.scale.y = Math.max(0.001, effectiveFill);
@@ -421,6 +490,12 @@ function updateFill(progress) {
       coffeeSurfaceMesh.position.y = -h / 2 + effectiveFill * h + 0.002;
       coffeeSurfaceMat.color.setHex(col);
     }
+  }
+
+  if (waterMesh) {
+    const waterFill = tankFill((1 - fillP) * cups);
+    waterMesh.visible = waterFill > 0.001;
+    waterMesh.morphTargetInfluences[0] = 1 - waterFill;
   }
 
   document.getElementById('fill-pct').textContent = `${Math.round(fillP * 100)}%`;
@@ -611,8 +686,7 @@ function startBrew() {
   elapsed = 0; running = true;
   enterState('heating');
   startHum();
-  document.getElementById('cup-dec').disabled = true;
-  document.getElementById('cup-inc').disabled = true;
+  updateCupButtons();
   document.getElementById('reset-btn').disabled = false;
   document.getElementById('start-btn').disabled = true;
   document.getElementById('start-icon').textContent = '⏳';
@@ -624,21 +698,15 @@ function resetBrew() {
   running = false; elapsed = 0; state = 'idle';
   stopHum();
 
-  if (coffeeMesh) { coffeeMesh.visible = false; coffeeMesh.scale.y = 0.001; coffeeMesh.position.y = -(carafeGroup?.userData.h ?? 2) / 2; }
-  if (coffeeSurfaceMesh) coffeeSurfaceMesh.visible = false;
-  if (coffeeMat) coffeeMat.color.setHex(0x1e0a03);
+  updateFill(0);
   if (dripMesh) { dripMesh.visible = false; dripMat.opacity = 0; }
   steamParticles.forEach(sp => { sp.visible = false; if (SPRAY.length() > 0) resetSteam(sp, true); });
   document.getElementById('done-overlay').classList.add('hidden');
   document.getElementById('timer').classList.remove('done');
   document.getElementById('timer').textContent = formatTime(totalTime);
-  document.getElementById('fill-pct').textContent = '0%';
-  document.getElementById('progress-fill').style.width = '0%';
-  document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', 0);
   document.getElementById('phase-label').textContent = 'Ready to brew';
   document.getElementById('phase-label').className = 'phase-label';
-  document.getElementById('cup-dec').disabled = false;
-  document.getElementById('cup-inc').disabled = false;
+  updateCupButtons();
   document.getElementById('reset-btn').disabled = true;
   document.getElementById('start-btn').disabled = false;
   document.getElementById('start-icon').textContent = '▶';
@@ -653,7 +721,13 @@ function setMachineColor(hexStr) {
 }
 
 // ── Cup selector ──────────────────────────────────────────────────────────────
+function updateCupButtons() {
+  document.getElementById('cup-dec').disabled = running || cups === MIN_CUPS;
+  document.getElementById('cup-inc').disabled = running || cups === MAX_CUPS;
+}
+
 function updateCupUI() {
+  updateCupButtons();
   totalTime = PREHEAT + cups * PER_CUP;
   document.getElementById('cup-count').textContent = cups;
   document.getElementById('timer').textContent = formatTime(totalTime);
@@ -666,6 +740,9 @@ function updateCupUI() {
     const dot = document.createElement('span');
     dot.className = 'cup-dot' + (i < cups ? ' filled' : '');
     container.appendChild(dot);
+  }
+  if (modelReady) {
+    updateFill(0);
   }
 }
 
