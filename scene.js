@@ -6,6 +6,29 @@ import { DRACOLoader } from 'https://esm.sh/three@0.187.0/addons/loaders/DRACOLo
 let renderer, camera, scene, controls;
 const bodyMeshes = [];   // model meshes that respond to colour swatches
 
+const bodyPrints = [];
+
+function printMaterial(source) {
+  const ink = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: source.side,
+    map: source.map,
+    transparent: !!source.map,
+    depthWrite: !source.map,
+    toneMapped: false,
+  });
+  if (source.map) {
+    // The exported logos have baked-in ink colours. Keep only their alpha masks.
+    ink.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        'diffuseColor.a *= texture2D(map, vMapUv).a;'
+      );
+    };
+  }
+  return ink;
+}
+
 let framePending = false;
 let onFrame;
 
@@ -156,6 +179,17 @@ function prepareModel(model) {
     if (!child.isMesh) return;
     child.castShadow = child.receiveShadow = true;
     const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+    // Kalk shares its black plastic material with other parts of the machine.
+    if (child.name === 'Kalk' || ['Approved_rgb_1', 'moccamaster', 'techniworm_black'].includes(mat?.name)) {
+      child.material = printMaterial(mat);
+      child.material.color.set(0x000000);
+      bodyPrints.push(child.material);
+      return;
+    }
+    if (child.name === 'Warnings' || mat?.name === 'techniworm_white') {
+      child.material = printMaterial(mat);
+      return;
+    }
     if (!mat?.color || mat.transparent) return;
     const b = mat.color.r + mat.color.g + mat.color.b;
     if (b > 0.55 && b < 2.85) { child.material = mat.clone(); bodyMeshes.push(child); }
@@ -178,7 +212,7 @@ function prepareModel(model) {
   model.traverse(child => {
     if (!child.isMesh) return;
     const mat = Array.isArray(child.material) ? child.material[0] : child.material;
-    if (!mat) return;
+    if (!mat || mat.isMeshBasicMaterial) return;
     const mn = (mat.name || '').toLowerCase();
 
     const mb = new THREE.Box3().setFromObject(child);
@@ -273,6 +307,10 @@ function prepareModel(model) {
 // ── Machine colour (applied to all body meshes found in the real model) ───────
 export function setMachineColor(hexStr) {
   const col = new THREE.Color(hexStr);
+  // Three.js stores linear RGB. Black and white have equal contrast near 0.179.
+  const luminance = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
+  const ink = luminance < 0.179 ? 0xffffff : 0x000000;
+  bodyPrints.forEach(mat => mat.color.set(ink));
   bodyMeshes.forEach(m => { if (m.material?.color) m.material.color.set(col); });
   requestRender();
 }
