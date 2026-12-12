@@ -1,13 +1,34 @@
 let audioCtx = null;
 let humSrc = null;
 let humRequested = false;
-let humGain = null;
+const chimeNotes = new Set();
 let audioBuffers = {};
 let audioLoadPromise = null;
+
+let output;
+let volume = 1;
+let muted = false;
+
+export function setSound(level, isMuted) {
+  volume = level;
+  muted = isMuted;
+  if (output) output.gain.value = muted ? 0 : volume;
+}
+
+export function pauseHum() {
+  audioCtx?.suspend();
+}
+
+export function resumeHum() {
+  audioCtx?.resume();
+}
 
 function initAudio() {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window['webkitAudioContext'])();
+    output = audioCtx.createGain();
+    output.connect(audioCtx.destination);
+    setSound(volume, muted);
     audioLoadPromise = loadAudioFiles();
   }
 }
@@ -20,10 +41,10 @@ async function loadAudioFiles() {
 }
 
 function startHumReal() {
-  humGain = audioCtx.createGain();
+  const humGain = audioCtx.createGain();
   humGain.gain.setValueAtTime(0, audioCtx.currentTime);
   humGain.gain.linearRampToValueAtTime(0.28, audioCtx.currentTime + 4);
-  humGain.connect(audioCtx.destination);
+  humGain.connect(output);
   humSrc = audioCtx.createBufferSource();
   humSrc.buffer = audioBuffers.hum;
   humSrc.loop = true;
@@ -49,16 +70,18 @@ function startHumSynth() {
   humSrc.loop = true;
   const lp = audioCtx.createBiquadFilter();
   lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.6;
-  humGain = audioCtx.createGain();
+  const humGain = audioCtx.createGain();
   humGain.gain.setValueAtTime(0, audioCtx.currentTime);
   humGain.gain.linearRampToValueAtTime(0.28, audioCtx.currentTime + 4);
-  humSrc.connect(lp); lp.connect(humGain); humGain.connect(audioCtx.destination);
+  humSrc.connect(lp); lp.connect(humGain); humGain.connect(output);
   humSrc.start();
 }
 
 export function startHum() {
+  if (humRequested) return;
+  stopChime();
   initAudio();
-  if (!audioCtx || humSrc) return;
+  resumeHum();
   humRequested = true;
   audioLoadPromise.then(() => {
     if (!humRequested || humSrc) return;
@@ -66,12 +89,17 @@ export function startHum() {
   });
 }
 
-export function stopHum() {
+function stopChime() {
+  for (const note of chimeNotes) note.stop();
+  chimeNotes.clear();
+}
+
+export function stopAudio() {
   humRequested = false;
+  stopChime();
   if (!humSrc) return;
-  humGain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.7);
-  const src = humSrc; humSrc = null;
-  setTimeout(() => { try { src.stop(); } catch (_) { } }, 800);
+  humSrc.stop();
+  humSrc = null;
 }
 
 export function playDoneChime() {
@@ -83,7 +111,9 @@ export function playDoneChime() {
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(0.05, t0 + 0.06);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.2);
-    osc.connect(g); g.connect(audioCtx.destination);
+    osc.connect(g); g.connect(output);
+    chimeNotes.add(osc);
+    osc.onended = () => chimeNotes.delete(osc);
     osc.start(t0); osc.stop(t0 + 1.4);
   });
 }

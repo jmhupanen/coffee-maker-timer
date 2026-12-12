@@ -7,10 +7,11 @@ An interactive 3D coffee maker with a realistic brewing simulation, countdown ti
 - 3D coffee maker model with orbit/zoom controls
 - Brewing simulation with heating, brewing, and done phases
 - Animated coffee fill that grows inside the carafe as brewing progresses
-- Adjustable cup count (1–10) with accurate brew time estimate
-- Speed multiplier (1×–30×) changeable at any point during brewing
-- Machine color picker (8 colours)
-- Ambient sound: heating hum, drip sounds, and a done chime
+- Cup count (1–10) and machine color (8 choices) saved locally across reloads
+- Adjustable brew speed (1×–30×) with a local finish time during brewing
+- Pause and resume the timer, animation, and sound together
+- Brew again with the same settings or reset to adjust the batch size
+- Volume and mute controls for the machine hum and completion chime
 
 ## Local development
 

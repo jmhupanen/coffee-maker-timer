@@ -9,78 +9,66 @@ const PHASE_INFO = {
   heating: { label: 'Heating up…', cls: 'heating' },
   brewing: { label: 'Brewing…', cls: 'brewing' },
   finishing: { label: 'Finishing…', cls: 'brewing' },
+  paused: { label: 'Paused', cls: '' },
   done: { label: 'Coffee ready!', cls: 'done' },
 };
 
-export function showPhase(next) {
+const finishClock = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+
+export function showFinishTime({ remaining, speed }) {
+  const finish = document.getElementById('finish-time');
+  finish.textContent = 'Estimated finish ' + finishClock.format(Date.now() + remaining * 1000 / speed);
+  finish.hidden = false;
+}
+
+export function showPhase({ phase, paused, cups }) {
+  const next = paused ? 'paused' : phase;
   const { label, cls } = PHASE_INFO[next] ?? PHASE_INFO.idle;
   const phaseEl = document.getElementById('phase-label');
   phaseEl.textContent = label;
   phaseEl.className = 'phase-label' + (cls ? ` ${cls}` : '');
 
-  if (next === 'done') {
-    document.getElementById('done-overlay').classList.remove('hidden');
-    document.getElementById('timer').classList.add('done');
-    const button = document.getElementById('start-btn');
-    button.disabled = true;
-    button.classList.remove('brewing');
-    document.getElementById('start-icon').textContent = '✓';
-    document.getElementById('start-label').textContent = 'Coffee ready!';
-  }
+  const idle = next === 'idle';
+  const done = next === 'done';
+  document.getElementById('done-overlay').classList.toggle('hidden', !done);
+  document.getElementById('timer').classList.toggle('done', done);
+  document.getElementById('timer-card').classList.toggle('paused', paused);
+  document.getElementById('finish-time').hidden = idle || done || paused;
+  document.getElementById('reset-btn').disabled = idle;
+  updateCupButtons(cups, !idle);
+
+  const [icon, action] = idle ? ['▶', 'Start Brewing']
+    : done ? ['↻', 'Brew again']
+    : paused ? ['▶', 'Resume'] : ['Ⅱ', 'Pause'];
+  document.getElementById('start-icon').textContent = icon;
+  document.getElementById('start-label').textContent = action;
 }
 
-let lastSeconds, lastFill, lastWidth, lastProgress;
+let lastSeconds, lastWidth, lastProgress;
 
-export function showProgress({ remaining, progress, fill }) {
+export function showProgress({ remaining, progress }) {
   const seconds = Math.ceil(remaining);
-  const fillPct = Math.round(fill * 100);
-  const width = Math.round(progress * 1000) / 10;
-  const progressPct = Math.round(progress * 100);
+  const width = Math.floor(progress * 1000) / 10;
+  const progressPct = Math.floor(progress * 100);
 
   if (seconds !== lastSeconds) {
     document.getElementById('timer').textContent = formatTime(seconds);
     lastSeconds = seconds;
-  }
-  if (fillPct !== lastFill) {
-    document.getElementById('fill-pct').textContent = `${fillPct}%`;
-    lastFill = fillPct;
   }
   if (width !== lastWidth) {
     document.getElementById('progress-fill').style.width = `${width}%`;
     lastWidth = width;
   }
   if (progressPct !== lastProgress) {
+    document.getElementById('fill-pct').textContent = `${progressPct}%`;
     document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', progressPct);
     lastProgress = progressPct;
   }
 }
 
-export function showStarted() {
-  showPhase('heating');
-  document.getElementById('cup-dec').disabled = true;
-  document.getElementById('cup-inc').disabled = true;
-  document.getElementById('reset-btn').disabled = false;
-  document.getElementById('start-btn').disabled = true;
-  document.getElementById('start-icon').textContent = '⏳';
-  document.getElementById('start-label').textContent = 'Brewing…';
-  document.getElementById('start-btn').classList.add('brewing');
-}
-
-export function showReset({ cups }) {
-  showPhase('idle');
-  document.getElementById('done-overlay').classList.add('hidden');
-  document.getElementById('timer').classList.remove('done');
-  updateCupButtons(cups);
-  document.getElementById('reset-btn').disabled = true;
-  document.getElementById('start-btn').disabled = false;
-  document.getElementById('start-icon').textContent = '▶';
-  document.getElementById('start-label').textContent = 'Start Brewing';
-  document.getElementById('start-btn').classList.remove('brewing');
-}
-
-function updateCupButtons(cups) {
-  document.getElementById('cup-dec').disabled = cups === MIN_CUPS;
-  document.getElementById('cup-inc').disabled = cups === MAX_CUPS;
+function updateCupButtons(cups, locked = false) {
+  document.getElementById('cup-dec').disabled = locked || cups === MIN_CUPS;
+  document.getElementById('cup-inc').disabled = locked || cups === MAX_CUPS;
 }
 
 export function showCups({ cups, totalTime }) {
@@ -112,20 +100,33 @@ export function hideLoading() {
   document.getElementById('loading-overlay').classList.add('hidden');
 }
 
-export function initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed, retryModel }) {
+export function initUI({ changeCups, toggleBrew, resetBrew, changeColor, setSound, setSpeed, retryModel }) {
   document.getElementById('retry-model').addEventListener('click', retryModel);
   document.getElementById('cup-dec').addEventListener('click', () => changeCups(-1));
   document.getElementById('cup-inc').addEventListener('click', () => changeCups(1));
-  document.getElementById('start-btn').addEventListener('click', startBrew);
+  document.getElementById('start-btn').addEventListener('click', toggleBrew);
   document.getElementById('reset-btn').addEventListener('click', resetBrew);
 
+  const mute = document.getElementById('mute-btn');
+  const volume = document.getElementById('volume');
+  let muted = false;
+  function updateSound() {
+    mute.textContent = muted ? 'Unmute' : 'Mute';
+    document.getElementById('volume-value').value = volume.value + '%';
+    setSound(volume.valueAsNumber / 100, muted);
+  }
+  mute.addEventListener('click', () => {
+    muted = !muted;
+    updateSound();
+  });
+  volume.addEventListener('input', () => {
+    muted = false;
+    updateSound();
+  });
+  updateSound();
+
   document.querySelectorAll('.color-swatch').forEach(btn => {
-    btn.addEventListener('click', () => {
-      setMachineColor(btn.dataset.color);
-      document.querySelectorAll('.color-swatch').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('color-name').textContent = btn.title;
-    });
+    btn.addEventListener('click', () => changeColor(btn.dataset.color));
   });
 
   document.querySelectorAll('.speed-btn').forEach(btn => {
@@ -135,4 +136,16 @@ export function initUI({ changeCups, startBrew, resetBrew, setMachineColor, setS
       btn.classList.add('active');
     });
   });
+}
+
+export function showColor(color) {
+  const swatches = document.querySelectorAll('.color-swatch');
+  const selected = Array.from(swatches).find(btn => btn.dataset.color === color);
+  if (!selected) return false;
+  swatches.forEach(btn => {
+    btn.classList.toggle('active', btn === selected);
+    btn.setAttribute('aria-pressed', btn === selected);
+  });
+  document.getElementById('color-name').textContent = selected.title;
+  return true;
 }

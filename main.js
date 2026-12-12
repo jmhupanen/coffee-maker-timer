@@ -10,9 +10,26 @@ function renderProgress(state) {
   requestRender();
 }
 
+function readSetting(key) {
+  try { return localStorage.getItem('coffee.' + key); } catch { return null; }
+}
+
+function saveSetting(key, value) {
+  try { localStorage.setItem('coffee.' + key, value); } catch { /* Storage may be disabled. */ }
+}
+
+let machineColor;
+function changeColor(color) {
+  if (!ui.showColor(color)) return;
+  machineColor = color;
+  setMachineColor(color);
+  saveSetting('color', color);
+}
+
 function changeCups(delta) {
   timer.changeCups(delta);
   const state = timer.getState();
+  saveSetting('cups', state.cups);
   ui.showCups(state);
   renderProgress(state);
 }
@@ -21,7 +38,9 @@ let completionTimeout;
 
 function scheduleCompletion() {
   clearTimeout(completionTimeout);
-  const { remaining, speed } = timer.getState();
+  const state = timer.getState();
+  ui.showFinishTime(state);
+  const { remaining, speed } = state;
   completionTimeout = setTimeout(() => {
     const state = tick();
     // A browser timeout can fire slightly before the deadline.
@@ -36,21 +55,35 @@ function setSpeed(multiplier) {
   if (state.phase !== 'done') scheduleCompletion();
 }
 
-function startBrew() {
-  timer.start();
+function toggleBrew() {
+  const { phase, paused } = timer.getState();
+  if (phase === 'idle' || phase === 'done') {
+    resetAnimation();
+    timer.start();
+    audio.startHum();
+  } else if (paused) {
+    timer.resume();
+    audio.resumeHum();
+  } else {
+    clearTimeout(completionTimeout);
+    const state = timer.pause();
+    if (state.paused) audio.pauseHum();
+    renderBrew(state);
+    return;
+  }
+  const state = timer.getState();
+  ui.showPhase(state);
+  renderProgress(state);
   scheduleCompletion();
-  audio.startHum();
-  ui.showStarted();
-  requestRender();
 }
 
 function resetBrew() {
   clearTimeout(completionTimeout);
   timer.reset();
-  audio.stopHum();
+  audio.stopAudio();
   resetAnimation();
   const state = timer.getState();
-  ui.showReset(state);
+  ui.showPhase(state);
   renderProgress(state);
 }
 
@@ -63,10 +96,10 @@ function tick() {
 function renderBrew(state) {
   renderProgress(state);
   animate(state);
-  if (state.phaseChanged) ui.showPhase(state.phase);
+  if (state.phaseChanged || state.paused) ui.showPhase(state);
   if (state.phase === 'done') {
     clearTimeout(completionTimeout);
-    audio.stopHum();
+    audio.stopAudio();
     audio.playDoneChime();
   }
 }
@@ -75,16 +108,25 @@ function retryModel() {
   ui.showLoading();
   loadModel(model => {
     initAnimation(model);
+    if (machineColor) setMachineColor(machineColor);
     if (!tick()) updateFill(timer.getState());
     ui.hideLoading();
   }, ui.showLoadError);
 }
 
 initScene(tick);
-ui.initUI({ changeCups, startBrew, resetBrew, setMachineColor, setSpeed, retryModel });
+ui.initUI({ changeCups, toggleBrew, resetBrew, changeColor, setSound: audio.setSound, setSpeed, retryModel });
+const savedCups = Number(readSetting('cups'));
+if (Number.isInteger(savedCups) && savedCups >= timer.MIN_CUPS && savedCups <= timer.MAX_CUPS) {
+  timer.changeCups(savedCups - timer.getState().cups);
+}
+const savedColor = readSetting('color');
+if (ui.showColor(savedColor)) machineColor = savedColor;
 retryModel();
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) tick();
+  if (document.hidden) return;
+  const state = tick();
+  if (state && state.remaining > 0) scheduleCompletion();
 });
 const initialState = timer.getState();
 ui.showCups(initialState);

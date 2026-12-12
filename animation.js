@@ -8,7 +8,8 @@ let coffeeMat, coffeeSurfaceMat, dripMat;
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, dripMesh, carafeGroup;
 let waterMesh;
 const steamParticles = [];
-let spray, lastSteamTime;
+let spray, lastFrame;
+let animationTime = 0;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -192,7 +193,7 @@ export function updateFill({ cups, fill }) {
 
 function animateSurface() {
   if (!coffeeSurfaceMesh || !coffeeSurfaceMesh.visible) return;
-  const now = performance.now() * 0.001;
+  const now = animationTime;
   const pos = coffeeSurfaceGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -206,22 +207,17 @@ function animateStream(active) {
   if (!dripMesh) return;
   if (!active) { dripMesh.visible = false; return; }
   dripMesh.visible = true;
-  const t = performance.now() * 0.004;
+  const t = animationTime * 4;
   dripMat.opacity = 0.48 + Math.sin(t) * 0.34;
   dripMesh.scale.x = 0.8 + Math.sin(t * 1.5) * 0.2;
   dripMesh.scale.z = dripMesh.scale.x;
 }
 
-function animateSteam(active) {
+function animateSteam(active, dt) {
   if (!active) {
-    lastSteamTime = undefined;
     steamParticles.forEach(sp => { sp.visible = false; });
     return;
   }
-  // Use real seconds independent of brew speed, limiting jumps after a hidden tab.
-  const now = performance.now();
-  const dt = Math.min((now - (lastSteamTime ?? now)) / 1000, 0.1);
-  lastSteamTime = now;
   steamParticles.forEach(sp => {
     sp.visible = true;
     sp.position.y += sp.userData.vy * dt;
@@ -233,21 +229,27 @@ function animateSteam(active) {
   });
 }
 
-export function animate({ phase, elapsed }) {
+export function animate({ phase, elapsed, paused }) {
   if (!spray) return;
   if (phase === 'done') {
     animateStream(false);
     animateSteam(false);
     return;
   }
+  // Keep the effects at natural speed and skip time spent paused or offscreen.
+  const now = performance.now();
+  const dt = Math.min((now - (lastFrame ?? now)) / 1000, 0.1);
+  lastFrame = paused ? undefined : now;
+  animationTime += dt;
   const streamOn = phase === 'brewing' || phase === 'finishing';
   animateSurface();
   animateStream(streamOn);
-  animateSteam((phase === 'heating' && elapsed > 15) || streamOn);
+  animateSteam((phase === 'heating' && elapsed > 15) || streamOn, dt);
 }
 
 export function resetAnimation() {
-  lastSteamTime = undefined;
+  lastFrame = undefined;
+  animationTime = 0;
   if (dripMesh) { dripMesh.visible = false; dripMat.opacity = 0; }
   steamParticles.forEach(sp => { sp.visible = false; resetSteam(sp, true); });
 }

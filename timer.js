@@ -8,6 +8,7 @@ export const MAX_CUPS = 2 * (TANK_LEVELS.length - 1);
 let cups = 6;
 let elapsed = 0;
 let phase = 'idle';
+let paused = false;
 let speed = 1;
 let segmentStart;
 let segmentElapsed;
@@ -19,7 +20,7 @@ function duration() {
 export function getState() {
   const totalTime = duration();
   return {
-    cups, phase, elapsed, totalTime, speed,
+    cups, phase, paused, elapsed, totalTime, speed,
     remaining: totalTime - elapsed,
     progress: elapsed / totalTime,
     fill: Math.max(0, elapsed - PREHEAT) / (totalTime - PREHEAT),
@@ -39,21 +40,37 @@ export function setSpeed(multiplier, now = performance.now()) {
   if (state) return { ...state, speed };
 }
 
-export function start() {
+export function pause(now = performance.now()) {
+  const state = advance(now);
+  if (!state || state.phase === 'done') return state;
+  paused = true;
+  return { ...state, paused };
+}
+
+export function resume(now = performance.now()) {
+  if (!paused) return;
+  segmentStart = now;
+  segmentElapsed = elapsed;
+  paused = false;
+}
+
+export function start(now = performance.now()) {
+  paused = false;
   elapsed = 0;
-  segmentStart = performance.now();
+  segmentStart = now;
   segmentElapsed = 0;
   phase = 'heating';
 }
 
 export function reset() {
+  paused = false;
   elapsed = 0;
   phase = 'idle';
 }
 
 // Return a snapshot only while advancing, including the final frame once.
 export function advance(now = performance.now()) {
-  if (phase === 'idle' || phase === 'done') return;
+  if (paused || phase === 'idle' || phase === 'done') return;
   const totalTime = duration();
   const previousPhase = phase;
   elapsed = Math.min(totalTime, segmentElapsed + (now - segmentStart) * speed / 1000);

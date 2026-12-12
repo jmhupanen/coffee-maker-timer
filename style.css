@@ -267,7 +267,6 @@ body {
   height: 100%; width: 0%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--amber-dim), var(--amber), #FCD34D);
-  transition: width 1s linear;
   position: relative; overflow: hidden;
 }
 .progress-fill::after {
@@ -284,9 +283,20 @@ body {
 
 .fill-label {
   display: flex; justify-content: space-between;
-  font-size: 0.7rem; color: var(--text-3);
+  font-size: 0.8rem; color: var(--text-2);
   font-family: var(--font-mono);
 }
+#timer-card.paused .progress-fill::after { animation-play-state: paused; }
+#finish-time {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.sound-controls { display: flex; align-items: center; gap: 12px; }
+#mute-btn { width: 5rem; padding: 8px 0; font-size: 0.9rem; }
+#volume { flex: 1; min-width: 0; accent-color: var(--amber); cursor: pointer; }
+#volume-value { width: 4ch; font: 0.8rem var(--font-mono); text-align: right; }
 #fill-pct { color: var(--amber); font-weight: 600; }
 
 /* ── Action buttons ─────────────────────────────────────────── */
