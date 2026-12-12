@@ -1,0 +1,12 @@
+{
+  "name": "coffee-maker-timer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "31.2.0",
+    "three": "0.168.0"
+  }
+}

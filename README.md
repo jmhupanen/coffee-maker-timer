@@ -29,6 +29,18 @@ Any static file server works — for example with Node.js:
 npx serve .
 ```
 
+## Regression tests
+
+Use Node.js 26 and npm. From the project root, run
+
+```bash
+npm ci
+npm test
+```
+
+The tests use a simulated clock, the page markup in jsdom, and Three.js meshes.
+They simulate model delivery and audio playback, so no browser or server is required.
+
 ## Project structure
 
 ```
