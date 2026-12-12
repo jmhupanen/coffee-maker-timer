@@ -1,7 +1,7 @@
-import * as THREE from 'https://esm.sh/three@0.168.0';
-import { OrbitControls } from 'https://esm.sh/three@0.168.0/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'https://esm.sh/three@0.168.0/addons/loaders/DRACOLoader.js';
+import * as THREE from 'https://esm.sh/three@0.187.0';
+import { OrbitControls } from 'https://esm.sh/three@0.187.0/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'https://esm.sh/three@0.187.0/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'https://esm.sh/three@0.187.0/addons/loaders/DRACOLoader.js';
 
 let renderer, camera, scene, controls;
 const bodyMeshes = [];   // model meshes that respond to colour swatches
@@ -31,7 +31,7 @@ export function initScene(onTick) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 2.2;

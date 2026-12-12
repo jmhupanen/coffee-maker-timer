@@ -1,4 +1,4 @@
-import * as THREE from 'https://esm.sh/three@0.168.0';
+import * as THREE from 'https://esm.sh/three@0.187.0';
 import { TANK_LEVELS } from './timer.js';
 
 const TANK_DEPTH = 91;
@@ -139,6 +139,8 @@ function buildTankWater() {
   });
 
   const mesh = new THREE.Mesh(geometry, waterMat);
+  // Blend water after the transparent tank walls even when their depth order flips.
+  mesh.renderOrder = 1;
   mesh.rotation.x = -Math.PI / 2;
   mesh.scale.setScalar(0.001);
   mesh.position.set(0, TANK_LEVELS[0] / 1000, 0.14443);

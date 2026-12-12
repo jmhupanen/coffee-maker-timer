@@ -43,7 +43,7 @@ export async function launch(t) {
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier === './scene.js') return next(new URL('./scene.js', import.meta.url).href);
-      if (specifier === 'https://esm.sh/three@0.168.0') return next('three');
+      if (specifier === 'https://esm.sh/three@0.187.0') return next('three');
       return next(specifier);
     },
   });
