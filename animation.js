@@ -1,0 +1,243 @@
+import * as THREE from 'https://esm.sh/three@0.168.0';
+import { TANK_LEVELS } from './timer.js';
+
+const TANK_DEPTH = 91;
+const CARAFE_HEIGHT_PER_CUP = 1 / 12;  // Fraction of the liquid mesh, leaving headroom at 10 cups.
+
+let coffeeMat, coffeeSurfaceMat, dripMat;
+let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, dripMesh, carafeGroup;
+let waterMesh;
+const steamParticles = [];
+let spray;
+
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function lerpHex(a, b, t) {
+  const r = Math.round(lerp((a >> 16) & 0xff, (b >> 16) & 0xff, t));
+  const g = Math.round(lerp((a >> 8) & 0xff, (b >> 8) & 0xff, t));
+  const bl = Math.round(lerp(a & 0xff, b & 0xff, t));
+  return (r << 16) | (g << 8) | bl;
+}
+
+export function initAnimation({ scene, tank, spray: sprayPosition, lidY, carafeCenter, fillHeight, carafeRadius }) {
+  spray = sprayPosition;
+  // Materials used by the overlay objects
+  coffeeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1e0a03), roughness: 0.25, metalness: 0.05 });
+  coffeeSurfaceMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1e0a03), roughness: 0.05, metalness: 0.12 });
+  dripMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0x2c1a0e), transparent: true, opacity: 0, roughness: 1.0,
+  });
+
+  // Carafe group — holds the coffee liquid
+  carafeGroup = new THREE.Group();
+  carafeGroup.position.copy(carafeCenter);
+  scene.add(carafeGroup);
+
+  // Coffee liquid cylinder — height derived from inner carafe body bounds
+  const carafeH = Math.min(fillHeight, 1.2);
+  coffeeMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(carafeRadius, carafeRadius, carafeH, 24),
+    coffeeMat
+  );
+  coffeeMesh.visible = false;
+  coffeeMesh.scale.y = 0.001;
+  coffeeMesh.position.y = -carafeH / 2;
+  carafeGroup.add(coffeeMesh);
+  carafeGroup.userData.h = carafeH;
+
+  // Rippling liquid surface disc — multi-ring so inner vertices exist for the wave
+  const rings = 20, segs = 64;
+  const rPos = [], rNrm = [], rIdx = [];
+  for (let r = 0; r <= rings; r++) {
+    const rf = r / rings;
+    for (let s = 0; s <= segs; s++) {
+      const theta = (s / segs) * Math.PI * 2;
+      rPos.push(Math.cos(theta) * rf * carafeRadius, 0, Math.sin(theta) * rf * carafeRadius);
+      rNrm.push(0, 1, 0);
+    }
+  }
+  for (let r = 0; r < rings; r++) {
+    for (let s = 0; s < segs; s++) {
+      const a = r * (segs + 1) + s, b = (r + 1) * (segs + 1) + s;
+      rIdx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  coffeeSurfaceGeo = new THREE.BufferGeometry();
+  coffeeSurfaceGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+  coffeeSurfaceGeo.setAttribute('normal', new THREE.Float32BufferAttribute(rNrm, 3));
+  coffeeSurfaceGeo.setIndex(rIdx);
+  coffeeSurfaceMesh = new THREE.Mesh(coffeeSurfaceGeo, coffeeSurfaceMat);
+  coffeeSurfaceMesh.visible = false;
+  carafeGroup.add(coffeeSurfaceMesh);
+
+  // Drip stream between sprayhead and carafe lid
+  const dripLen = spray.y - 0.04 - lidY;
+  const dripMidY = (spray.y - 0.04 + lidY) / 2;
+  dripMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.013, 0.018, Math.max(dripLen, 0.1), 8),
+    dripMat
+  );
+  dripMesh.position.set(spray.x, dripMidY, spray.z);
+  dripMesh.visible = false;
+  scene.add(dripMesh);
+
+  // Steam particles
+  const steamBase = new THREE.MeshStandardMaterial({ color: 0xdddddd, transparent: true, opacity: 0 });
+  for (let i = 0; i < 38; i++) {
+    const sp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), steamBase.clone());
+    resetSteam(sp, true);
+    sp.visible = false;
+    scene.add(sp);
+    steamParticles.push(sp);
+  }
+  if (tank) {
+    waterMesh = buildTankWater();
+    tank.add(waterMesh);
+  }
+}
+
+// Inner dimensions of Watr.Tank in millimetres, inset slightly from the walls.
+function buildTankWater() {
+  const shape = new THREE.Shape();
+  const radius = 20;
+  const corners = [[48.6, 32.4], [-48.6, 32.4], [-48.6, -32.4], [48.6, -32.4]];
+  corners.forEach(([x, y], i) => {
+    const start = i * Math.PI / 2;
+    shape.absarc(x, y, radius, start, start + Math.PI / 2);
+  });
+  shape.closePath();
+
+  // Leave the central tube clear. Shape Y points toward negative tank Z.
+  const tube = new THREE.Path();
+  tube.absarc(0, 2.1, 15.5, 0, Math.PI * 2, true);
+  shape.holes.push(tube);
+
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: TANK_DEPTH, bevelEnabled: false });
+  const position = geometry.attributes.position;
+  const empty = position.clone();
+  for (let i = 0; i < position.count; i++) {
+    if (position.getZ(i) === 0) continue;
+    const x = position.getX(i), y = position.getY(i);
+    empty.setZ(i, 0);
+    // Widen the top rim along the tank's taper, keeping the tube vertical.
+    if (Math.hypot(x, y - 2.1) > 16) {
+      position.setXY(i, x + Math.sign(x) * 6.5, y + Math.sign(y) * 10.2);
+    }
+  }
+  geometry.computeVertexNormals();
+  // Interpolating toward the empty shape keeps the floor fixed at every level.
+  geometry.morphAttributes.position = [empty];
+
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x82caff,
+    roughness: 0.05,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false
+  });
+
+  const mesh = new THREE.Mesh(geometry, waterMat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.scale.setScalar(0.001);
+  mesh.position.set(0, TANK_LEVELS[0] / 1000, 0.14443);
+  mesh.visible = false;
+  return mesh;
+}
+
+// ── Steam helpers ─────────────────────────────────────────────────────────────
+function resetSteam(sp, scatter = false) {
+  sp.position.set(
+    spray.x + (Math.random() - 0.5) * 0.25,
+    scatter ? spray.y + Math.random() * 0.9 : spray.y + 0.05,
+    spray.z + (Math.random() - 0.5) * 0.2
+  );
+  sp.userData.vy = 0.006 + Math.random() * 0.006;
+  sp.userData.vx = (Math.random() - 0.5) * 0.003;
+  sp.userData.vz = (Math.random() - 0.5) * 0.003;
+  sp.userData.maxY = spray.y + 0.9 + Math.random() * 0.5;
+}
+
+// ── Animation helpers ─────────────────────────────────────────────────────────
+function tankFill(remainingCups) {
+  // Interpolate between marks as the tapered tank drains.
+  const mark = remainingCups / 2;
+  const lower = Math.floor(mark);
+  const height = lerp(TANK_LEVELS[lower], TANK_LEVELS[Math.ceil(mark)], mark - lower);
+  return (height - TANK_LEVELS[0]) / TANK_DEPTH;
+}
+
+export function updateFill({ cups, fill }) {
+  if (coffeeMesh && carafeGroup) {
+    const h = carafeGroup.userData.h ?? 2.0;
+    const effectiveFill = fill * cups * CARAFE_HEIGHT_PER_CUP;
+    const col = lerpHex(0x1e0a03, 0x0d0401, fill);
+    coffeeMesh.visible = fill > 0.001;
+    coffeeMesh.scale.y = Math.max(0.001, effectiveFill);
+    coffeeMesh.position.y = -h / 2 + effectiveFill * h / 2;
+    coffeeMat.color.setHex(col);
+    if (coffeeSurfaceMesh) {
+      coffeeSurfaceMesh.visible = fill > 0.001;
+      coffeeSurfaceMesh.position.y = -h / 2 + effectiveFill * h + 0.002;
+      coffeeSurfaceMat.color.setHex(col);
+    }
+  }
+
+  if (waterMesh) {
+    const waterFill = tankFill((1 - fill) * cups);
+    waterMesh.visible = waterFill > 0.001;
+    waterMesh.morphTargetInfluences[0] = 1 - waterFill;
+  }
+}
+
+function animateSurface() {
+  if (!coffeeSurfaceMesh || !coffeeSurfaceMesh.visible) return;
+  const now = performance.now() * 0.001;
+  const pos = coffeeSurfaceGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const dist = Math.sqrt(x * x + z * z);
+    pos.setY(i, Math.sin(dist * 12 - now * 2.5) * 0.007);
+  }
+  pos.needsUpdate = true;
+}
+
+function animateStream(active) {
+  if (!dripMesh) return;
+  if (!active) { dripMesh.visible = false; return; }
+  dripMesh.visible = true;
+  const t = performance.now() * 0.004;
+  dripMat.opacity = 0.48 + Math.sin(t) * 0.34;
+  dripMesh.scale.x = 0.8 + Math.sin(t * 1.5) * 0.2;
+  dripMesh.scale.z = dripMesh.scale.x;
+}
+
+function animateSteam(active) {
+  if (!active) { steamParticles.forEach(sp => { sp.visible = false; }); return; }
+  steamParticles.forEach(sp => {
+    sp.visible = true;
+    sp.position.y += sp.userData.vy;
+    sp.position.x += sp.userData.vx;
+    sp.position.z += sp.userData.vz;
+    const t = (sp.position.y - spray.y) / (sp.userData.maxY - spray.y);
+    sp.material.opacity = t < 0.25 ? (t / 0.25) * 0.36 : (1 - t) * 0.36;
+    if (sp.position.y > sp.userData.maxY) resetSteam(sp);
+  });
+}
+
+export function animate({ phase, elapsed }) {
+  if (!spray) return;
+  if (phase === 'done') {
+    animateStream(false);
+    return;
+  }
+  const streamOn = phase === 'brewing' || phase === 'finishing';
+  animateSurface();
+  animateStream(streamOn);
+  animateSteam((phase === 'heating' && elapsed > 15) || streamOn);
+}
+
+export function resetAnimation() {
+  if (dripMesh) { dripMesh.visible = false; dripMat.opacity = 0; }
+  steamParticles.forEach(sp => { sp.visible = false; resetSteam(sp, true); });
+}

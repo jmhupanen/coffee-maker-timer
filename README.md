@@ -34,7 +34,12 @@ npx serve .
 coffee-maker-timer/
 ├── index.html               # App shell and control panel markup
 ├── style.css                # Design system (dark theme, amber accents)
-├── main.js                  # Three.js scene, state machine, audio, UI wiring
+├── main.js                  # Initialization and brew lifecycle
+├── scene.js                 # Three.js scene, model loading and render loop
+├── animation.js             # Coffee, water, drip and steam overlays
+├── timer.js                 # Brew timing, cup limits and phases
+├── audio.js                 # Machine hum and completion chime
+├── ui.js                    # Controls and display updates
 ├── moccamaster-optimized.glb  # 3D model (Moccamaster by niko.rummukainen, CC BY 4.0)
 └── sounds/
     ├── README.txt           # Instructions for supplying the audio file
@@ -43,7 +48,7 @@ coffee-maker-timer/
 
 ## Model
 
-The app loads `moccamaster-optimized.glb` from the project root. To use a different model, place any GLTF/GLB file there and update the filename in [main.js](main.js). The scene auto-scales the model to fit and detects the carafe glass to position the coffee fill overlay.
+The app loads `moccamaster-optimized.glb` from the project root. To use a different model, place any GLTF/GLB file there and update the filename in [scene.js](scene.js). The scene auto-scales the model to fit and detects the carafe glass to position the coffee fill overlay.
 
 ## Audio
 
