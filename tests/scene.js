@@ -16,6 +16,9 @@ export function finishLoading() {
     carafeCenter: new Vector3(), fillHeight: 1, carafeRadius: 0.4,
   });
   const carafe = scene.children.find(child => child.isGroup);
-  const [coffee, surface] = carafe.children;
-  return { coffee, surface, water: tank.children[0] };
+  const [coffee, surface, bubbles] = carafe.children;
+  const steam = scene.children.filter(child => child.isSprite);
+  const stream = scene.children.find(child => child.geometry?.type === 'CylinderGeometry');
+  const drops = scene.children.find(child => child.isInstancedMesh);
+  return { coffee, surface, bubbles, stream, drops, steam, water: tank.children[0] };
 }

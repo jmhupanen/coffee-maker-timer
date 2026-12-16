@@ -4,10 +4,11 @@ import { TANK_LEVELS } from './timer.js';
 const TANK_DEPTH = 91;
 const CARAFE_HEIGHT_PER_CUP = 1 / 12;  // Fraction of the liquid mesh, leaving headroom at 10 cups.
 
-let coffeeMat, coffeeSurfaceMat, dripMat;
-let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, dripMesh, carafeGroup;
-let waterMesh;
+let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
+let waterMesh, bubbles, stream, drops;
+const particle = new THREE.Object3D();
 let coffeeProfile;
+const darkCoffee = new THREE.Color(0x160702);
 const SEGMENTS = 64;
 
 // Inner glass cross-section measured from Pan, with clearance for the facets.
@@ -23,20 +24,33 @@ let animationTime = 0;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-function lerpHex(a, b, t) {
-  const r = Math.round(lerp((a >> 16) & 0xff, (b >> 16) & 0xff, t));
-  const g = Math.round(lerp((a >> 8) & 0xff, (b >> 8) & 0xff, t));
-  const bl = Math.round(lerp(a & 0xff, b & 0xff, t));
-  return (r << 16) | (g << 8) | bl;
+// Soft window reflections shared by the liquids, independent of the model lighting.
+function reflectionMap() {
+  const width = 256, height = 128;
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const reflection = Math.exp(-(((y - 82) / 22) ** 4)) *
+        (Math.exp(-(((x - 130) / 10) ** 4)) + 0.6 * Math.exp(-(((x - 48) / 16) ** 4)));
+      const light = 5 + 230 * reflection;
+      const i = (y * width + x) * 4;
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = light;
+      pixels[i + 3] = 255;
+    }
+  }
+  const map = new THREE.DataTexture(pixels, width, height);
+  map.mapping = THREE.EquirectangularReflectionMapping;
+  map.needsUpdate = true;
+  return map;
 }
 
 export function initAnimation({ scene, tank, spray: sprayPosition, lidY, carafeCenter, fillHeight, carafeRadius }) {
   spray = sprayPosition;
-  // Materials used by the overlay objects
-  coffeeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1e0a03), roughness: 0.25, metalness: 0.05 });
-  coffeeSurfaceMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1e0a03), roughness: 0.05, metalness: 0.12 });
-  dripMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(0x2c1a0e), transparent: true, opacity: 0, roughness: 1.0,
+  const liquid = { envMap: reflectionMap(), ior: 1.33, roughness: 0.13 };
+  const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24 });
+  const coffeeSurfaceMat = new THREE.MeshPhysicalMaterial({ ...liquid, vertexColors: true });
+  const dripMat = new THREE.MeshPhysicalMaterial({
+    ...liquid, color: 0x50200a, transparent: true, opacity: 0.83,
   });
 
   // Carafe group — holds the coffee liquid
@@ -59,39 +73,56 @@ export function initAnimation({ scene, tank, spray: sprayPosition, lidY, carafeC
   carafeGroup.add(coffeeMesh);
   carafeGroup.userData.h = carafeH;
 
-  coffeeSurfaceGeo = new THREE.RingGeometry(0, 1, SEGMENTS, 20).rotateX(-Math.PI / 2);
+  coffeeSurfaceGeo = new THREE.RingGeometry(0, 1, SEGMENTS, 28).rotateX(-Math.PI / 2);
+  const pos = coffeeSurfaceGeo.attributes.position;
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+  const edge = new THREE.Color(0x512208);
+  const tint = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const r = Math.hypot(pos.getX(i), pos.getZ(i));
+    tint.setHex(0x220b03).lerp(edge, r ** 24).toArray(colors.array, i * 3);
+  }
+  coffeeSurfaceGeo.setAttribute('color', colors);
   coffeeSurfaceMesh = new THREE.Mesh(coffeeSurfaceGeo, coffeeSurfaceMat);
   coffeeSurfaceMesh.visible = false;
   carafeGroup.add(coffeeSurfaceMesh);
 
-  // Drip stream between sprayhead and carafe lid
-  const dripLen = spray.y - 0.04 - lidY;
-  const dripMidY = (spray.y - 0.04 + lidY) / 2;
-  dripMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.013, 0.018, Math.max(dripLen, 0.1), 8),
-    dripMat
-  );
-  dripMesh.position.set(spray.x, dripMidY, spray.z);
-  dripMesh.visible = false;
-  scene.add(dripMesh);
+  const sphere = new THREE.SphereGeometry(1, 10, 7);
+  bubbles = new THREE.InstancedMesh(sphere,
+    new THREE.MeshPhysicalMaterial({ ...liquid, color: 0x995320 }), 28);
+  bubbles.visible = false;
+  bubbles.frustumCulled = false;
+  carafeGroup.add(bubbles);
 
-  // Steam particles
-  const steamBase = new THREE.MeshStandardMaterial({ color: 0xdddddd, transparent: true, opacity: 0 });
-  for (let i = 0; i < 38; i++) {
-    const sp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), steamBase.clone());
-    resetSteam(sp, true);
+  const length = Math.max(spray.y - 0.04 - lidY, 0);
+  stream = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.008, length, 10, 16, true), dripMat);
+  stream.position.set(spray.x, spray.y - 0.04 - length / 2, spray.z);
+  stream.visible = false;
+  scene.add(stream);
+  drops = new THREE.InstancedMesh(sphere, dripMat, 3);
+  drops.position.copy(stream.position);
+  drops.visible = false;
+  drops.frustumCulled = false;
+  scene.add(drops);
+
+  const steamMap = makeSteamTexture();
+  for (let i = 0; i < 30; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: steamMap, depthWrite: false, toneMapped: false,
+    }));
     sp.visible = false;
     scene.add(sp);
     steamParticles.push(sp);
   }
+  resetSteam();
   if (tank) {
-    waterMesh = buildTankWater();
+    waterMesh = buildTankWater(liquid);
     tank.add(waterMesh);
   }
 }
 
 // Inner dimensions of Watr.Tank in millimetres, inset slightly from the walls.
-function buildTankWater() {
+function buildTankWater(liquid) {
   const shape = new THREE.Shape();
   const radius = 20;
   const corners = [[48.6, 32.4], [-48.6, 32.4], [-48.6, -32.4], [48.6, -32.4]];
@@ -122,16 +153,25 @@ function buildTankWater() {
   // Interpolating toward the empty shape keeps the floor fixed at every level.
   geometry.morphAttributes.position = [empty];
 
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x82caff,
-    roughness: 0.05,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.35,
-    depthWrite: false
+  // Remove the flat upper cap. The inset surface and curved rim replace it.
+  const sides = [];
+  for (let i = 0; i < position.count; i += 3) {
+    if (position.getZ(i) && position.getZ(i + 1) && position.getZ(i + 2)) continue;
+    sides.push(i, i + 1, i + 2);
+  }
+  geometry.setIndex(sides);
+  geometry.clearGroups();
+  const waterMat = new THREE.MeshPhysicalMaterial({
+    ...liquid, color: 0x518ea9, transparent: true, opacity: 0.24, depthWrite: false,
   });
-
   const mesh = new THREE.Mesh(geometry, waterMat);
+  const surface = new THREE.Mesh(waterSurface(shape), new THREE.MeshPhysicalMaterial({
+    ...liquid, color: 0x6ea5bc, transparent: true, opacity: 0.36, depthWrite: false,
+    side: THREE.DoubleSide, forceSinglePass: true,
+  }));
+  surface.morphTargetInfluences = mesh.morphTargetInfluences;
+  surface.renderOrder = 2;
+  mesh.add(surface);
   // Blend water after the transparent tank walls even when their depth order flips.
   mesh.renderOrder = 1;
   mesh.rotation.x = -Math.PI / 2;
@@ -141,17 +181,78 @@ function buildTankWater() {
   return mesh;
 }
 
-// ── Steam helpers ─────────────────────────────────────────────────────────────
-function resetSteam(sp, scatter = false) {
-  sp.position.set(
-    spray.x + (Math.random() - 0.5) * 0.25,
-    scatter ? spray.y + Math.random() * 0.9 : spray.y + 0.05,
-    spray.z + (Math.random() - 0.5) * 0.2
-  );
-  sp.userData.vy = 0.36 + Math.random() * 0.36;
-  sp.userData.vx = (Math.random() - 0.5) * 0.18;
-  sp.userData.vz = (Math.random() - 0.5) * 0.18;
-  sp.userData.maxY = spray.y + 0.9 + Math.random() * 0.5;
+// Both the outer wall and the tube pull the surface up at the contact line.
+function waterSurface(shape) {
+  const full = [], empty = [], indices = [];
+  const { shape: outer, holes: [inner] } = shape.extractPoints(12);
+  const faces = THREE.ShapeUtils.triangulateShape(outer, [inner]);
+  for (const face of faces) indices.push(...face);
+  const count = outer.length + inner.length;
+  for (let row = 0; row <= 4; row++) {
+    const t = row / 4;
+    for (const loop of [outer, inner]) {
+      const wall = loop === outer;
+      const start = full.length / 3;
+      for (let i = 0; i < loop.length; i++) {
+        const { x, y } = loop[i];
+        const inset = (1 - t) * (wall ? -0.035 : 0.12);
+        const u = x * (1 + inset), v = y + (y - (wall ? 0 : 2.1)) * inset;
+        empty.push(u, v, 0);
+        full.push(u + (wall ? Math.sign(x) * 6.5 : 0),
+          v + (wall ? Math.sign(y) * 10.2 : 0), TANK_DEPTH - 1.6 * (1 - t ** 3));
+        if (!row) continue;
+        const a = start + i, b = start + (i + 1) % loop.length;
+        indices.push(a - count, a, b, a - count, b, b - count);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(full, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.morphAttributes.position = [new THREE.Float32BufferAttribute(empty, 3)];
+  return geo;
+}
+
+// Bake a softly feathered, rippled strand once for all camera-facing wisps.
+function makeSteamTexture() {
+  const size = 96;
+  const pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let row = 0; row < size; row++) {
+    const y = 2 * row / (size - 1) - 1;
+    const bend = 0.18 * Math.sin(4 * y) + 0.06 * Math.sin(9 * y);
+    for (let col = 0; col < size; col++) {
+      const x = 2 * col / (size - 1) - 1;
+      const ripple = Math.sin(13 * x + 5 * y + Math.sin(8 * y)) * Math.cos(7 * x - 9 * y);
+      const envelope = (1 - y * y) ** 2 * (1 - x * x);
+      const density = Math.exp(-7 * (x - bend) ** 2) * (0.78 + 0.22 * ripple);
+      pixels[4 * (row * size + col) + 3] = 255 * envelope * density;
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+
+function seedWisp(sp, age) {
+  const w = sp.userData;
+  w.age = age;
+  w.lifetime = 2.2 + Math.random() * 0.6;
+  w.height = 1 + Math.random() * 0.3;
+  w.width = 0.8 + Math.random() * 0.4;
+  w.opacity = 0.065 + Math.random() * 0.05;
+  w.spin = Math.random() - 0.5;
+}
+
+function resetSteam() {
+  steamParticles.forEach((sp, i) => {
+    sp.visible = false;
+    sp.userData.trail = i % 3 - 1;
+    seedWisp(sp, -i / steamParticles.length * 2.4);
+  });
 }
 
 // ── Animation helpers ─────────────────────────────────────────────────────────
@@ -181,19 +282,18 @@ function setCoffeeLevel(height) {
   }
   pos.needsUpdate = true;
   coffeeSurfaceMesh.position.y = coffeeMesh.position.y + height;
-  coffeeSurfaceMesh.scale.set(radius, Math.min(height / 0.007, 1), radius);
+  coffeeSurfaceMesh.scale.set(radius, Math.min(height / 0.015, 1), radius);
 }
 
 export function updateFill({ cups, fill }) {
   if (coffeeMesh && carafeGroup) {
     const h = carafeGroup.userData.h ?? 2.0;
     const effectiveFill = fill * cups * CARAFE_HEIGHT_PER_CUP;
-    const col = lerpHex(0x1e0a03, 0x0d0401, fill);
     coffeeMesh.visible = fill > 0.001;
     coffeeSurfaceMesh.visible = coffeeMesh.visible;
     if (coffeeMesh.visible) setCoffeeLevel(effectiveFill * h);
-    coffeeMat.color.setHex(col);
-    coffeeSurfaceMat.color.setHex(col);
+    // A shallow pool lets more amber light through.
+    coffeeMesh.material.color.setHex(0x53200a).lerp(darkCoffee, 1 - Math.exp(-effectiveFill * 18));
   }
 
   if (waterMesh) {
@@ -203,26 +303,73 @@ export function updateFill({ cups, fill }) {
   }
 }
 
-function animateSurface() {
-  if (!coffeeSurfaceMesh || !coffeeSurfaceMesh.visible) return;
-  const now = animationTime;
-  const pos = coffeeSurfaceGeo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const dist = Math.sqrt(x * x + z * z);
-    pos.setY(i, Math.sin(dist * coffeeSurfaceMesh.scale.x * 12 - now * 2.5) * 0.007 * (1 - dist));
-  }
-  pos.needsUpdate = true;
+function surfaceHeight(x, z, flow) {
+  const r = Math.hypot(x, z);
+  const t = animationTime;
+  const wave = Math.sin(22 * r - 9 * t) +
+    0.55 * Math.sin(27 * Math.hypot(x - 0.13, z + 0.08) - 7 * t);
+  return 0.006 * (r ** 22 - 1) + flow * 0.005 * (1 - r) * wave;
 }
 
-function animateStream(active) {
-  if (!dripMesh) return;
-  if (!active) { dripMesh.visible = false; return; }
-  dripMesh.visible = true;
-  const t = animationTime * 4;
-  dripMat.opacity = 0.48 + Math.sin(t) * 0.34;
-  dripMesh.scale.x = 0.8 + Math.sin(t * 1.5) * 0.2;
-  dripMesh.scale.z = dripMesh.scale.x;
+function animateSurface(flow) {
+  bubbles.visible = coffeeSurfaceMesh.visible && flow > 0;
+  if (!coffeeSurfaceMesh.visible) return;
+  const pos = coffeeSurfaceGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setY(i, surfaceHeight(pos.getX(i), pos.getZ(i), flow));
+  }
+  pos.needsUpdate = true;
+  coffeeSurfaceGeo.computeVertexNormals();
+
+  if (!bubbles.visible) return;
+  const { position, scale } = coffeeSurfaceMesh;
+  bubbles.position.copy(position);
+  for (let i = 0; i < bubbles.count; i++) {
+    const age = (animationTime / (3 + i % 4) + i * 0.618) % 1;
+    const angle = i * 2.4 + age * 0.34;
+    const r = 0.06 + 0.87 * Math.sqrt(age);
+    const x = r * Math.cos(angle), z = r * Math.sin(angle);
+    const size = flow * (0.006 + 0.003 * (i % 4)) * Math.min(1, age * 8, (1 - age) * 5);
+    particle.position.set(x * scale.x, surfaceHeight(x, z, flow) * scale.y, z * scale.z);
+    particle.scale.set(size, size * 0.55, size);
+    particle.updateMatrix();
+    bubbles.setMatrixAt(i, particle.matrix);
+  }
+  bubbles.instanceMatrix.needsUpdate = true;
+}
+
+function animateStream(flow) {
+  const { height, radialSegments, heightSegments } = stream.geometry.parameters;
+  stream.visible = height > 0 && flow > 0.2;
+  drops.visible = height > 0 && flow > 0 && flow < 0.55;
+  if (stream.visible) {
+    const pos = stream.geometry.attributes.position;
+    for (let row = 0; row <= heightSegments; row++) {
+      const t = row / heightSegments;
+      const phase = t * 9 - animationTime * 17;
+      const width = (0.014 - 0.006 * t) * (1 + 0.13 * Math.sin(phase)) *
+        THREE.MathUtils.smoothstep(flow, 0.2, 0.65);
+      for (let i = 0; i <= radialSegments; i++) {
+        const angle = 2 * Math.PI * i / radialSegments;
+        pos.setXYZ(row * (radialSegments + 1) + i,
+          width * Math.sin(angle) + 0.003 * t * Math.sin(phase * 0.6),
+          height * (0.5 - t), width * Math.cos(angle));
+      }
+    }
+    pos.needsUpdate = true;
+    stream.geometry.computeVertexNormals();
+  }
+  if (drops.visible) {
+    for (let i = 0; i < drops.count; i++) {
+      const age = (animationTime * 1.7 + i / drops.count) % 1;
+      const size = 0.013 * Math.min(1, age * 8, (1 - age) * 9, flow * 12);
+      particle.position.set(0, height * (0.5 - age * age), 0);
+      particle.scale.set(size, size * (1 + age), size);
+      particle.updateMatrix();
+      drops.setMatrixAt(i, particle.matrix);
+    }
+    drops.instanceMatrix.needsUpdate = true;
+  }
 }
 
 function animateSteam(active, dt) {
@@ -230,38 +377,47 @@ function animateSteam(active, dt) {
     steamParticles.forEach(sp => { sp.visible = false; });
     return;
   }
-  steamParticles.forEach(sp => {
+  for (const sp of steamParticles) {
+    const w = sp.userData;
+    w.age += dt;
+    if (w.age < 0) continue;
+    if (w.age >= w.lifetime) seedWisp(sp, w.age - w.lifetime);
+    const t = w.age / w.lifetime;
+    const rise = w.height * t;
+    // Delay the shared currents with height so curls travel up the plume.
+    const wave = animationTime * 2.3 - rise * 7 + w.trail * 0.8;
+    const drift = Math.sin(animationTime * 0.85 - rise * 2);
+    sp.position.set(
+      spray.x + 0.05 * w.trail + t * (0.12 * Math.cos(wave) + 0.08 * drift),
+      spray.y + 0.05 + rise,
+      spray.z + 0.06 * w.trail + t * (0.15 * Math.sin(wave) + 0.16 * drift)
+    );
+    sp.scale.set((0.16 + 0.48 * t) * w.width, 0.34 + 0.45 * t, 1);
+    sp.material.rotation = w.spin * (0.3 + t) + 0.35 * Math.cos(wave);
+    sp.material.opacity = w.opacity * THREE.MathUtils.smoothstep(t, 0, 0.18)
+      * (1 - THREE.MathUtils.smoothstep(t, 0.18, 1));
     sp.visible = true;
-    sp.position.y += sp.userData.vy * dt;
-    sp.position.x += sp.userData.vx * dt;
-    sp.position.z += sp.userData.vz * dt;
-    if (sp.position.y > sp.userData.maxY) resetSteam(sp);
-    const t = (sp.position.y - spray.y) / (sp.userData.maxY - spray.y);
-    sp.material.opacity = t < 0.25 ? (t / 0.25) * 0.36 : (1 - t) * 0.36;
-  });
+  }
 }
 
-export function animate({ phase, elapsed, paused }) {
+export function animate({ phase, elapsed, paused, remaining = 5 }) {
   if (!spray) return;
-  if (phase === 'done') {
-    animateStream(false);
-    animateSteam(false);
-    return;
-  }
   // Keep the effects at natural speed and skip time spent paused or offscreen.
   const now = performance.now();
   const dt = Math.min((now - (lastFrame ?? now)) / 1000, 0.1);
   lastFrame = paused ? undefined : now;
   animationTime += dt;
   const streamOn = phase === 'brewing' || phase === 'finishing';
-  animateSurface();
-  animateStream(streamOn);
+  const flow = phase === 'finishing' ? remaining / 5 : Number(phase === 'brewing');
+  animateSurface(flow);
+  animateStream(flow);
   animateSteam((phase === 'heating' && elapsed > 15) || streamOn, dt);
 }
 
 export function resetAnimation() {
   lastFrame = undefined;
   animationTime = 0;
-  if (dripMesh) { dripMesh.visible = false; dripMat.opacity = 0; }
-  steamParticles.forEach(sp => { sp.visible = false; resetSteam(sp, true); });
+  if (stream) animateStream(0);
+  if (bubbles) bubbles.visible = false;
+  resetSteam();
 }
