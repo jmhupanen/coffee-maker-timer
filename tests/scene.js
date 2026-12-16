@@ -5,7 +5,10 @@ export let deliverModel;
 
 export function initScene(onTick) { tick = onTick; }
 export function loadModel(onReady) { deliverModel = onReady; }
-export function requestRender() {}
+export let renders = 0;
+export let ticks = 0;
+export function requestRender() { renders++; }
+export function requestTick() { ticks++; }
 export function setMachineColor() {}
 
 export function finishLoading() {

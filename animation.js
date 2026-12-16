@@ -400,6 +400,8 @@ function animateSteam(active, dt) {
   }
 }
 
+export const STEAM_START = 15;
+
 export function animate({ phase, elapsed, paused, remaining = 5, speed = 1 }) {
   if (!spray) return;
   // Cap long frame gaps before scaling. A speed change starts at this frame.
@@ -411,7 +413,7 @@ export function animate({ phase, elapsed, paused, remaining = 5, speed = 1 }) {
   const flow = phase === 'finishing' ? remaining / 5 : Number(phase === 'brewing');
   animateSurface(flow);
   animateStream(flow);
-  animateSteam((phase === 'heating' && elapsed > 15) || streamOn, dt);
+  animateSteam((phase === 'heating' && elapsed > STEAM_START) || streamOn, dt);
 }
 
 export function resetAnimation() {

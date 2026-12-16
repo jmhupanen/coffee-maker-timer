@@ -30,9 +30,15 @@ function printMaterial(source) {
 }
 
 let framePending = false;
+let renderPending = false;
 let onFrame;
 
 export function requestRender() {
+  renderPending = true;
+  requestTick();
+}
+
+export function requestTick() {
   if (framePending) return;
   framePending = true;
   requestAnimationFrame(render);
@@ -41,9 +47,19 @@ export function requestRender() {
 function render() {
   // Damping can emit another change during update, scheduling the next frame.
   framePending = false;
+  // Consume this frame's request before the timer schedules the next one.
+  const draw = renderPending;
+  renderPending = false;
   onFrame();
+  if (!draw) return;
   controls.update();
   renderer.render(scene, camera);
+}
+
+// Only the fixed key light and model meshes contribute to the shadow map.
+function invalidateShadows() {
+  renderer.shadowMap.needsUpdate = true;
+  requestRender();
 }
 
 export function initScene(onTick) {
@@ -54,6 +70,8 @@ export function initScene(onTick) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  canvas.addEventListener('webglcontextrestored', invalidateShadows);
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -144,7 +162,7 @@ export function loadModel(onReady, onError) {
     gltf => {
       dracoLoader.dispose();
       onReady(prepareModel(gltf.scene));
-      requestRender();
+      invalidateShadows();
     },
     (xhr) => console.log(`Loading model… ${Math.round(xhr.loaded / xhr.total * 100)}%`),
     err => {

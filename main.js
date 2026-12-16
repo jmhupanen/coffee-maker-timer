@@ -1,5 +1,5 @@
-import { initScene, loadModel, requestRender, setMachineColor } from './scene.js';
-import { initAnimation, updateFill, animate, resetAnimation } from './animation.js';
+import { initScene, loadModel, requestTick, requestRender, setMachineColor } from './scene.js';
+import { initAnimation, STEAM_START, updateFill, animate, resetAnimation } from './animation.js';
 import * as timer from './timer.js';
 import * as audio from './audio.js';
 import * as ui from './ui.js';
@@ -93,9 +93,18 @@ function tick() {
   return state;
 }
 
+function isEarlyHeating({ phase, elapsed }) {
+  return phase === 'heating' && elapsed <= STEAM_START;
+}
+
 function renderBrew(state) {
-  renderProgress(state);
-  animate(state);
+  if (isEarlyHeating(state)) {
+    ui.showProgress(state);
+    if (!state.paused) requestTick();
+  } else {
+    renderProgress(state);
+    animate(state);
+  }
   audio.updateBrewAudio(state);
   if (state.phaseChanged || state.paused) ui.showPhase(state);
   if (state.phase === 'done') {
@@ -110,7 +119,8 @@ function retryModel() {
   loadModel(model => {
     initAnimation(model);
     if (machineColor) setMachineColor(machineColor);
-    if (!tick()) updateFill(timer.getState());
+    const state = tick();
+    if (!state || isEarlyHeating(state)) updateFill(state ?? timer.getState());
     ui.hideLoading();
   }, ui.showLoadError);
 }
