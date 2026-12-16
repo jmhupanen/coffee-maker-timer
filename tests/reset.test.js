@@ -4,7 +4,7 @@ import { launch } from './app.js';
 import { finishLoading, tick } from './scene.js';
 
 test('reset restores the selected batch during brewing and after completion', async t => {
-  const { element, hums, notes, finishAudio } = await launch(t);
+  const { element, drips, notes, finishAudio } = await launch(t);
   const { coffee, surface, water } = finishLoading();
   element('cup-inc').click();
   element('cup-inc').click();
@@ -32,9 +32,10 @@ test('reset restores the selected batch during brewing and after completion', as
 
   element('start-btn').click();
   await finishAudio();
-  assert.equal(hums[0].start.mock.callCount(), 1);
+  assert.equal(drips.length, 0);
   t.mock.timers.tick(162000);
   tick();
+  assert.equal(drips.length, 1);
   assert.equal(element('timer').textContent, '02:12');
   assert.equal(element('cup-inc').disabled, true);
   assert.equal(element('cup-dec').disabled, true);
@@ -43,7 +44,7 @@ test('reset restores the selected batch during brewing and after completion', as
   assert.equal(water.visible, true);
   assert.ok(water.morphTargetInfluences[0] > fullTank);
   checkReset();
-  assert.equal(hums[0].stop.mock.callCount(), 1);
+  assert.equal(drips[0].stop.mock.callCount(), 1);
   t.mock.timers.tick(300000);
   assert.equal(notes.length, 0);
 

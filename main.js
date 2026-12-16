@@ -96,6 +96,7 @@ function tick() {
 function renderBrew(state) {
   renderProgress(state);
   animate(state);
+  audio.updateBrewAudio(state);
   if (state.phaseChanged || state.paused) ui.showPhase(state);
   if (state.phase === 'done') {
     clearTimeout(completionTimeout);

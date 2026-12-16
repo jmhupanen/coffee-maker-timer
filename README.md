@@ -55,7 +55,8 @@ coffee-maker-timer/
 ├── ui.js                    # Controls and display updates
 ├── moccamaster-optimized.glb  # 3D model (Moccamaster by niko.rummukainen, CC BY 4.0)
 └── sounds/
-    ├── README.txt           # Instructions for supplying the audio file
+    ├── README.txt           # Audio sources and usage
+    ├── moccamaster-warmup.mp3  # Recorded heater sound (CC0)
     └── coffee-hum.mp3       # Optional looping brew sound (CC0, user-supplied)
 ```
 
@@ -65,9 +66,9 @@ The app loads `moccamaster-optimized.glb` from the project root. To use a differ
 
 ## Audio
 
-Place a looping coffee-machine sound at `sounds/coffee-hum.mp3`. If the file is absent, the app falls back to a synthesized hum generated with the Web Audio API. The done chime is always synthesized.
+The 30-second warm-up uses an edit of [Filter Coffee Machine.wav](https://freesound.org/people/walthamstow_walker/sounds/610024/) by walthamstow_walker (CC0). At 5x and faster, playback skips the quiet first three seconds and keeps the original pitch.
 
-Good free sources: [Freesound.org](https://freesound.org) — search "coffee maker" and filter by CC0.
+When the stream appears, the heater recording crossfades into `sounds/coffee-hum.mp3` over one second. If the heater file is unavailable, heating is silent. If the brew file is unavailable, the heater continues. The machine fades out during the final five seconds before the completion chime.
 
 ## Credits
 

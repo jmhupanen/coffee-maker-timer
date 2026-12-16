@@ -1,9 +1,7 @@
 let audioCtx = null;
-let humSrc = null;
-let humRequested = false;
+let brew = null;
+const recordings = {};
 const chimeNotes = new Set();
-let audioBuffers = {};
-let audioLoadPromise = null;
 
 let output;
 let volume = 1;
@@ -29,64 +27,74 @@ function initAudio() {
     output = audioCtx.createGain();
     output.connect(audioCtx.destination);
     setSound(volume, muted);
-    audioLoadPromise = loadAudioFiles();
+    void loadRecording('warmup', 'sounds/moccamaster-warmup.mp3');
+    void loadRecording('drips', 'sounds/coffee-hum.mp3');
   }
 }
 
-async function loadAudioFiles() {
+async function loadRecording(key, url) {
   try {
-    const resp = await fetch('sounds/coffee-hum.mp3');
-    audioBuffers.hum = await audioCtx.decodeAudioData(await resp.arrayBuffer());
-  } catch (_) { }
-}
-
-function startHumReal() {
-  const humGain = audioCtx.createGain();
-  humGain.gain.setValueAtTime(0, audioCtx.currentTime);
-  humGain.gain.linearRampToValueAtTime(0.28, audioCtx.currentTime + 4);
-  humGain.connect(output);
-  humSrc = audioCtx.createBufferSource();
-  humSrc.buffer = audioBuffers.hum;
-  humSrc.loop = true;
-  humSrc.connect(humGain);
-  humSrc.start();
-}
-
-function startHumSynth() {
-  const sr = audioCtx.sampleRate, len = sr * 4;
-  const buf = audioCtx.createBuffer(1, len, sr);
-  const d = buf.getChannelData(0);
-  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-  for (let i = 0; i < len; i++) {
-    const w = Math.random() * 2 - 1;
-    b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
-    b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
-    b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
-    d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.1;
-    b6 = w * 0.115926;
+    const response = await fetch(url);
+    if (response.ok) recordings[key] = await audioCtx.decodeAudioData(await response.arrayBuffer());
+  } catch {
+    // Each phase can play independently if the other file fails to load.
   }
-  humSrc = audioCtx.createBufferSource();
-  humSrc.buffer = buf;
-  humSrc.loop = true;
-  const lp = audioCtx.createBiquadFilter();
-  lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.6;
-  const humGain = audioCtx.createGain();
-  humGain.gain.setValueAtTime(0, audioCtx.currentTime);
-  humGain.gain.linearRampToValueAtTime(0.28, audioCtx.currentTime + 4);
-  humSrc.connect(lp); lp.connect(humGain); humGain.connect(output);
-  humSrc.start();
+}
+
+function gainNode(level, destination) {
+  const node = audioCtx.createGain();
+  node.gain.value = level;
+  node.connect(destination);
+  return node;
+}
+
+function startLoop(buffer, offset = 0) {
+  const source = audioCtx.createBufferSource();
+  const level = gainNode(0, brew.master);
+  source.buffer = buffer;
+  source.loop = true;
+  if (buffer === recordings.warmup) {
+    // The edit repeats every 5.5 seconds here. Skip its baked-in fade
+    // so the heater can crossfade smoothly even if the brew file is late.
+    source.loopStart = 22.5;
+    source.loopEnd = 28;
+  }
+  source.connect(level);
+  const now = audioCtx.currentTime;
+  level.gain.setValueAtTime(0, now);
+  level.gain.linearRampToValueAtTime(0.28, now + (offset ? 0.1 : 1));
+  source.start(now, offset);
+  return { source, level };
 }
 
 export function startHum() {
-  if (humRequested) return;
+  if (brew) return;
   stopChime();
   initAudio();
   resumeHum();
-  humRequested = true;
-  audioLoadPromise.then(() => {
-    if (!humRequested || humSrc) return;
-    audioBuffers.hum ? startHumReal() : startHumSynth();
-  });
+  brew = { master: gainNode(1, output), warmup: null, drips: null };
+}
+
+export function updateBrewAudio({ phase, speed, remaining, paused }) {
+  if (!brew || paused || phase === 'done') return;
+  const now = audioCtx.currentTime;
+  const { master, warmup, drips } = brew;
+  if (phase === 'heating' && !warmup && recordings.warmup) {
+    // Skip the quiet lead-in on short runs, keeping the original pitch.
+    brew.warmup = startLoop(recordings.warmup, speed >= 5 ? 3 : 0);
+  }
+  if ((phase === 'brewing' || phase === 'finishing') && !drips && recordings.drips) {
+    brew.drips = startLoop(recordings.drips);
+    if (warmup) {
+      const gain = warmup.level.gain;
+      const currentLevel = gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(currentLevel, now);
+      gain.linearRampToValueAtTime(0, now + 1);
+      warmup.source.stop(now + 1);
+    }
+  }
+  if (phase === 'finishing') master.gain.setTargetAtTime(remaining / 5, now, 0.01);
 }
 
 function stopChime() {
@@ -95,11 +103,12 @@ function stopChime() {
 }
 
 export function stopAudio() {
-  humRequested = false;
   stopChime();
-  if (!humSrc) return;
-  humSrc.stop();
-  humSrc = null;
+  if (!brew) return;
+  brew.warmup?.source.stop();
+  brew.drips?.source.stop();
+  brew.master.disconnect();
+  brew = null;
 }
 
 export function playDoneChime() {

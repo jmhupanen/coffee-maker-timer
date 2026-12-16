@@ -4,18 +4,21 @@ import { launch } from './app.js';
 import { finishLoading, tick } from './scene.js';
 
 test('reset cancels pending audio and a late model reflects the next completed brew', async t => {
-  const { element, hums, notes, finishAudio } = await launch(t);
+  const { element, heaters, drips, notes, finishAudio } = await launch(t);
   element('start-btn').click();
   element('reset-btn').click();
   await finishAudio();
-  assert.equal(hums.length, 0);
+  assert.equal(drips.length, 0);
+  tick();
+  assert.equal(heaters.length, 0);
 
   element('start-btn').click();
   await finishAudio();
-  assert.equal(hums.length, 1);
-  assert.equal(hums[0].start.mock.callCount(), 1);
+  tick();
+  assert.equal(heaters.length, 1);
   t.mock.timers.tick(228000);
-  assert.equal(hums[0].stop.mock.callCount(), 1);
+  assert.equal(drips.length, 0);
+  for (const source of heaters) assert.equal(source.stop.mock.callCount(), 1);
   assert.equal(element('timer').textContent, '00:00');
   assert.equal(notes.length, 3);
 

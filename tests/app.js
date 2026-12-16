@@ -16,24 +16,43 @@ export async function launch(t) {
   t.mock.method(performance, 'now', () => Date.now());
 
   const decoded = Promise.withResolvers();
-  const hums = [];
+  const warmup = 'sounds/moccamaster-warmup.mp3';
+  const heaters = [];
+  const drips = [];
+  const recording = 'sounds/coffee-hum.mp3';
   const notes = [];
   function source(list) {
-    const node = { connect() {}, frequency: {}, start: t.mock.fn(), stop: t.mock.fn() };
-    list.push(node);
+    const node = { connect(node) { this.destination = node; }, frequency: {}, start: t.mock.fn(), stop: t.mock.fn() };
+    list?.push(node);
     return node;
   }
-  t.mock.method(globalThis, 'fetch', async () => new Response('hum'));
+  t.mock.method(globalThis, 'fetch', async url => new Response(url));
   window.AudioContext = class {
-    currentTime = 0;
+    get currentTime() { return Date.now() / 1000; }
+    suspend() {}
     resume() {}
-    decodeAudioData() { return decoded.promise; }
-    createBufferSource() { return source(hums); }
+    async decodeAudioData(bytes) {
+      const url = new TextDecoder().decode(bytes);
+      const success = await decoded.promise;
+      if (!success && url === recording) throw new Error('Invalid MP3');
+      return url;
+    }
+    createBufferSource() {
+      const node = source();
+      node.start = t.mock.fn(() => {
+        if (node.buffer === recording) drips.push(node);
+        if (node.buffer === warmup) heaters.push(node);
+      });
+      return node;
+    }
     createOscillator() { return source(notes); }
     createGain() {
       return {
-        connect() {},
-        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect(node) { this.destination = node; }, disconnect() {},
+        gain: {
+          setValueAtTime() {}, cancelScheduledValues() {}, exponentialRampToValueAtTime() {},
+          setTargetAtTime: t.mock.fn(), linearRampToValueAtTime: t.mock.fn(),
+        },
       };
     }
   };
@@ -55,9 +74,9 @@ export async function launch(t) {
 
   return {
     element: id => document.getElementById(id),
-    hums, notes,
-    async finishAudio() {
-      decoded.resolve({});
+    heaters, drips, notes,
+    async finishAudio(success = true) {
+      decoded.resolve(success);
       await setImmediate(); // Drain the decode and playback promise callbacks.
     },
   };
