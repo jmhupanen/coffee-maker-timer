@@ -32,7 +32,7 @@ test('heating keeps time without drawing until steam starts', async t => {
   t.mock.timers.tick(1800);
   assert.equal(tick().elapsed, 15);
   assert.equal(renders, resumed);
-  assert.ok(steam.every(sp => !sp.visible));
+  assert.ok(!steam.visible);
 
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   t.mock.timers.tick(500);
@@ -40,5 +40,5 @@ test('heating keeps time without drawing until steam starts', async t => {
   assert.equal(renders, resumed + 1);
   t.mock.timers.tick(50);
   tick();
-  assert.ok(steam.some(sp => sp.visible && sp.material.opacity > 0));
+  assert.ok(steam.visible && steam.geometry.attributes.appearance.getW(0) > 0);
 });

@@ -28,6 +28,9 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
   const initial = normal.array.slice();
   frame('brewing', 9);
   assert.notDeepEqual(normal.array, initial);
+  const reference = surface.geometry.clone();
+  reference.computeVertexNormals();
+  assert.deepEqual(normal.array, reference.attributes.normal.array);
   assert.ok(stream.visible && bubbles.visible && !drops.visible);
   frame('brewing', 9, true);
   const frozen = position.array.slice();

@@ -20,7 +20,7 @@ export function finishLoading() {
   });
   const carafe = scene.children.find(child => child.isGroup);
   const [coffee, surface, bubbles] = carafe.children;
-  const steam = scene.children.filter(child => child.isSprite);
+  const steam = scene.children.find(child => child.geometry?.isInstancedBufferGeometry);
   const stream = scene.children.find(child => child.geometry?.type === 'CylinderGeometry');
   const drops = scene.children.find(child => child.isInstancedMesh);
   return { coffee, surface, bubbles, stream, drops, steam, water: tank.children[0] };

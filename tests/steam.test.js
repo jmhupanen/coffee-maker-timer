@@ -11,26 +11,31 @@ test('steam builds gradually, pauses, clears and restarts', async t => {
     t.mock.timers.tick(50);
     animate({ phase, elapsed, paused });
   }
+  const { offset, appearance } = steam.geometry.attributes;
   for (const speed of [1, 2, 5, 10, 30]) {
     animate({ phase: 'brewing', elapsed: 40, speed });
-    const wisp = steam[0].userData;
-    const age = wisp.age;
+    const height = offset.getY(0);
     t.mock.timers.tick(50);
     animate({ phase: 'brewing', elapsed: 40, speed });
-    assert.ok(Math.abs(wisp.age - age - 0.05 * Math.min(speed, 5)) < 1e-9);
+    const rise = (offset.getY(0) - height) / (0.05 * Math.min(speed, 5));
+    assert.ok(rise >= 1 / 2.8 - 1e-5 && rise <= 1.3 / 2.2 + 1e-5);
   }
   resetAnimation();
-  const visible = () => steam.filter(sp => sp.visible && sp.material.opacity > 0);
+  const visible = () => steam.visible
+    ? Array.from({ length: steam.geometry.instanceCount }, (_, i) => appearance.getW(i)).filter(a => a > 0)
+    : [];
   frame('heating', 15);
   assert.equal(visible().length, 0);
   frame('heating', 16);
-  assert.ok(visible().length > 0 && visible().length < steam.length);
+  assert.ok(visible().length > 0 && visible().length < 30);
   for (let i = 0; i < 80; i++) frame('brewing', 40);
-  assert.equal(visible().length, steam.length);
-  assert.equal(new Set(steam.map(sp => sp.material.map)).size, 1);
+  assert.equal(visible().length, 30);
+  assert.equal(steam.geometry.instanceCount, 30);
+  assert.ok(new Set(visible()).size > 1);
+  assert.notEqual(appearance.getX(0), appearance.getX(1));
 
   frame('brewing', 40, true);
-  const positions = () => steam.map(sp => sp.position.toArray());
+  const positions = () => offset.array.slice();
   const frozen = positions();
   t.mock.timers.tick(5000);
   frame('brewing', 40, true);
@@ -43,7 +48,7 @@ test('steam builds gradually, pauses, clears and restarts', async t => {
   resetAnimation();
   frame('brewing', 40);
   frame('brewing', 40);
-  assert.ok(visible().length > 0 && visible().length < steam.length);
+  assert.ok(visible().length > 0 && visible().length < 30);
   resetAnimation();
   assert.equal(visible().length, 0);
 });
