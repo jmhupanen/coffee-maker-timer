@@ -52,6 +52,7 @@ function startLoop(buffer, offset = 0) {
   const source = audioCtx.createBufferSource();
   const level = gainNode(0, brew.master);
   source.buffer = buffer;
+  source.playbackRate.value = brew.rate;
   source.loop = true;
   if (buffer === recordings.warmup) {
     // The edit repeats every 5.5 seconds here. Skip its baked-in fade
@@ -72,15 +73,21 @@ export function startHum() {
   stopChime();
   initAudio();
   resumeHum();
-  brew = { master: gainNode(1, output), warmup: null, drips: null };
+  brew = { master: gainNode(1, output), rate: 1, warmup: null, drips: null };
 }
 
 export function updateBrewAudio({ phase, speed, remaining, paused }) {
   if (!brew || paused || phase === 'done') return;
   const now = audioCtx.currentTime;
   const { master, warmup, drips } = brew;
+  const rate = Math.min(speed, 2);
+  if (rate !== brew.rate) {
+    brew.rate = rate;
+    if (warmup) warmup.source.playbackRate.value = rate;
+    if (drips) drips.source.playbackRate.value = rate;
+  }
   if (phase === 'heating' && !warmup && recordings.warmup) {
-    // Skip the quiet lead-in on short runs, keeping the original pitch.
+    // Skip the quiet lead-in on short runs.
     brew.warmup = startLoop(recordings.warmup, speed >= 5 ? 3 : 0);
   }
   if ((phase === 'brewing' || phase === 'finishing') && !drips && recordings.drips) {

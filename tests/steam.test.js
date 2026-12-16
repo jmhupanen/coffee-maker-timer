@@ -11,6 +11,15 @@ test('steam builds gradually, pauses, clears and restarts', async t => {
     t.mock.timers.tick(50);
     animate({ phase, elapsed, paused });
   }
+  for (const speed of [1, 2, 5, 10, 30]) {
+    animate({ phase: 'brewing', elapsed: 40, speed });
+    const wisp = steam[0].userData;
+    const age = wisp.age;
+    t.mock.timers.tick(50);
+    animate({ phase: 'brewing', elapsed: 40, speed });
+    assert.ok(Math.abs(wisp.age - age - 0.05 * Math.min(speed, 5)) < 1e-9);
+  }
+  resetAnimation();
   const visible = () => steam.filter(sp => sp.visible && sp.material.opacity > 0);
   frame('heating', 15);
   assert.equal(visible().length, 0);

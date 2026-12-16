@@ -15,6 +15,7 @@ test('the recording crossfades in with the stream at every timer speed', async t
     tick();
     assert.equal(heaters.length, previous + 1);
     const heater = heaters.at(-1);
+    assert.equal(heater.playbackRate.value, Math.min(speed, 2));
     assert.equal(heater.start.mock.calls[0].arguments[1], speed >= 5 ? 3 : 0);
     t.mock.timers.tick(30000 / speed - 1);
     tick();
@@ -27,6 +28,7 @@ test('the recording crossfades in with the stream at every timer speed', async t
     assert.equal(stream.visible, true);
     assert.equal(drips.length, previous + 1);
     const recording = drips.at(-1);
+    assert.equal(recording.playbackRate.value, Math.min(speed, 2));
     const end = Date.now() / 1000 + 1;
     assert.deepEqual(recording.destination.gain.linearRampToValueAtTime.mock.calls[0].arguments, [0.28, end]);
     assert.deepEqual(heater.stop.mock.calls[0].arguments, [end]);

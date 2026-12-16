@@ -66,9 +66,11 @@ The app loads `moccamaster-optimized.glb` from the project root. To use a differ
 
 ## Audio
 
-The 30-second warm-up uses an edit of [Filter Coffee Machine.wav](https://freesound.org/people/walthamstow_walker/sounds/610024/) by walthamstow_walker (CC0). At 5x and faster, playback skips the quiet first three seconds and keeps the original pitch.
+The 30-second warm-up uses an edit of [Filter Coffee Machine.wav](https://freesound.org/people/walthamstow_walker/sounds/610024/) by walthamstow_walker (CC0). At brew speeds of 5× and faster, playback skips the quiet first three seconds.
 
 When the stream appears, the heater recording crossfades into `sounds/coffee-hum.mp3` over one second. If the heater file is unavailable, heating is silent. If the brew file is unavailable, the heater continues. The machine fades out during the final five seconds before the completion chime.
+
+The heater and brewing recordings follow the selected brew speed up to 2×, which also raises their pitch. Steam, the coffee stream, droplets and surface motion speed up to 5×. The completion chime and interface animations keep their normal timing.
 
 ## Credits
 

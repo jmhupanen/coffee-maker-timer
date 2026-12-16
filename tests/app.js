@@ -39,6 +39,7 @@ export async function launch(t) {
     }
     createBufferSource() {
       const node = source();
+      node.playbackRate = { value: 1 };
       node.start = t.mock.fn(() => {
         if (node.buffer === recording) drips.push(node);
         if (node.buffer === warmup) heaters.push(node);

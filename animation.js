@@ -400,12 +400,12 @@ function animateSteam(active, dt) {
   }
 }
 
-export function animate({ phase, elapsed, paused, remaining = 5 }) {
+export function animate({ phase, elapsed, paused, remaining = 5, speed = 1 }) {
   if (!spray) return;
-  // Keep the effects at natural speed and skip time spent paused or offscreen.
+  // Cap long frame gaps before scaling. A speed change starts at this frame.
   const now = performance.now();
-  const dt = Math.min((now - (lastFrame ?? now)) / 1000, 0.1);
-  lastFrame = paused ? undefined : now;
+  const dt = lastFrame ? Math.min((now - lastFrame.time) / 1000, 0.1) * lastFrame.rate : 0;
+  lastFrame = paused ? undefined : { time: now, rate: Math.min(speed, 5) };
   animationTime += dt;
   const streamOn = phase === 'brewing' || phase === 'finishing';
   const flow = phase === 'finishing' ? remaining / 5 : Number(phase === 'brewing');
