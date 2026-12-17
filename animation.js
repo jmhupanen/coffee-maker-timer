@@ -2,6 +2,7 @@ import * as THREE from 'https://esm.sh/three@0.187.0';
 import { TANK_LEVELS } from './timer.js';
 
 const TANK_DEPTH = 91;
+const CUPS_TO_COVER_BASE = 0.1;
 const CARAFE_HEIGHT_PER_CUP = 1 / 12;  // Fraction of the liquid mesh, leaving headroom at 10 cups.
 
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
@@ -53,7 +54,7 @@ function reflectionMap() {
   return map;
 }
 
-export function initAnimation({ scene, tank, spray: sprayPosition, lidY, carafeCenter, fillHeight, carafeRadius }) {
+export function initAnimation({ scene, tank, spray: sprayPosition, carafeCenter, fillHeight, carafeRadius }) {
   spray = sprayPosition;
   const liquid = { envMap: reflectionMap(), ior: 1.33, roughness: 0.13 };
   const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24 });
@@ -106,9 +107,8 @@ export function initAnimation({ scene, tank, spray: sprayPosition, lidY, carafeC
   bubbles.frustumCulled = false;
   carafeGroup.add(bubbles);
 
-  const length = Math.max(spray.y - 0.04 - lidY, 0);
-  stream = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.008, length, streamRing.length - 1, 16, true), dripMat);
-  stream.position.set(spray.x, spray.y - 0.04 - length / 2, spray.z);
+  stream = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.008, 1, streamRing.length - 1, 16, true), dripMat);
+  stream.position.set(spray.x, spray.y - 0.04, spray.z);
   stream.visible = false;
   scene.add(stream);
   drops = new THREE.InstancedMesh(sphere, dripMat, 3);
@@ -304,7 +304,10 @@ function tankFill(remainingCups) {
 }
 
 // Clip the lathe at the waterline so the foot never stretches as coffee rises.
-function setCoffeeLevel(height) {
+function setCoffeeLevel(brewedCups) {
+  const height = brewedCups * CARAFE_HEIGHT_PER_CUP * carafeGroup.userData.h;
+  // Ease the pool outward until it meets the glass.
+  const spread = 1 - Math.max(0, 1 - brewedCups / CUPS_TO_COVER_BASE) ** 2;
   const pos = coffeeMesh.geometry.attributes.position;
   let radius = 0;
   for (let j = 1; j < coffeeProfile.length; j++) {
@@ -316,21 +319,21 @@ function setCoffeeLevel(height) {
     const y = Math.min(height, point.y);
     for (let i = 0; i <= SEGMENTS; i++) {
       const { sin, cos } = bodyRing[i];
-      pos.setXYZ(i * coffeeProfile.length + j, sin * radius, y, cos * radius);
+      pos.setXYZ(i * coffeeProfile.length + j, sin * radius * spread, y, cos * radius * spread);
     }
   }
   pos.needsUpdate = true;
   coffeeSurfaceMesh.position.y = coffeeMesh.position.y + height;
-  coffeeSurfaceMesh.scale.set(radius, Math.min(height / 0.015, 1), radius);
+  coffeeSurfaceMesh.scale.set(radius * spread, Math.min(height / 0.015, 1), radius * spread);
 }
 
 export function updateFill({ cups, fill }) {
   if (coffeeMesh && carafeGroup) {
-    const h = carafeGroup.userData.h ?? 2.0;
-    const effectiveFill = fill * cups * CARAFE_HEIGHT_PER_CUP;
-    coffeeMesh.visible = fill > 0.001;
+    const brewedCups = fill * cups;
+    const effectiveFill = brewedCups * CARAFE_HEIGHT_PER_CUP;
+    coffeeMesh.visible = brewedCups > 0;
     coffeeSurfaceMesh.visible = coffeeMesh.visible;
-    if (coffeeMesh.visible) setCoffeeLevel(effectiveFill * h);
+    if (coffeeMesh.visible) setCoffeeLevel(brewedCups);
     // A shallow pool lets more amber light through.
     coffeeMesh.material.color.setHex(0x53200a).lerp(darkCoffee, 1 - Math.exp(-effectiveFill * 18));
   }
@@ -396,7 +399,7 @@ function animateSurface(flow) {
     const angle = i * 2.4 + age * 0.34;
     const r = 0.06 + 0.87 * Math.sqrt(age);
     const x = r * Math.cos(angle), z = r * Math.sin(angle);
-    const size = flow * (0.006 + 0.003 * (i % 4)) * Math.min(1, age * 8, (1 - age) * 5);
+    const size = flow * Math.min(1, scale.x / 0.15) * (0.006 + 0.003 * (i % 4)) * Math.min(1, age * 8, (1 - age) * 5);
     particle.position.set(x * scale.x, surfaceHeight(waveProfile(x, z, r), flow) * scale.y, z * scale.z);
     particle.scale.set(size, size * 0.55, size);
     particle.updateMatrix();
@@ -406,10 +409,17 @@ function animateSurface(flow) {
 }
 
 function animateStream(flow) {
-  const { height, radialSegments, heightSegments } = stream.geometry.parameters;
+  const { radialSegments, heightSegments } = stream.geometry.parameters;
+  // The first ring vertex is the moving center of the coffee surface.
+  const level = coffeeSurfaceMesh.visible
+    ? coffeeSurfaceMesh.position.y + coffeeSurfaceGeo.attributes.position.getY(0) * coffeeSurfaceMesh.scale.y
+    : coffeeMesh.position.y;
+  const height = drops.position.y - (carafeGroup.position.y + level);
   stream.visible = height > 0 && flow > 0.2;
   drops.visible = height > 0 && flow > 0 && flow < 0.55;
   if (stream.visible) {
+    stream.scale.y = height;
+    stream.position.y = drops.position.y - height / 2;
     const pos = stream.geometry.attributes.position;
     for (let row = 0; row <= heightSegments; row++) {
       const t = row / heightSegments;
@@ -421,7 +431,7 @@ function animateStream(flow) {
         const { sin, cos } = streamRing[i];
         pos.setXYZ(row * (radialSegments + 1) + i,
           width * sin + drift,
-          height * (0.5 - t), width * cos);
+          0.5 - t, width * cos);
       }
     }
     pos.needsUpdate = true;
@@ -430,8 +440,8 @@ function animateStream(flow) {
   if (drops.visible) {
     for (let i = 0; i < drops.count; i++) {
       const age = (animationTime * 1.7 + i / drops.count) % 1;
-      const size = 0.013 * Math.min(1, age * 8, (1 - age) * 9, flow * 12);
-      particle.position.set(0, height * (0.5 - age * age), 0);
+      const size = 0.013 * Math.min(1, age * 8, flow * 12);
+      particle.position.set(0, -height * age * age, 0);
       particle.scale.set(size, size * (1 + age), size);
       particle.updateMatrix();
       drops.setMatrixAt(i, particle.matrix);

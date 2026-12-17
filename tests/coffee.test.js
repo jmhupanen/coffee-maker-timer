@@ -23,10 +23,17 @@ test('coffee widens through the foot while the floor stays fixed', async t => {
     return { foot, rim };
   }
 
+  const first = measure(0.0005);
+  assert.ok(coffee.visible && surface.visible);
+  const spreading = measure(0.005);
   const shallow = measure(0.05);
+  assert.ok(first.foot > 0 && first.foot < shallow.foot / 10);
+  assert.ok(first.foot < spreading.foot && spreading.foot < shallow.foot);
+  assert.ok(first.rim < spreading.rim && spreading.rim < shallow.rim);
   const full = measure(1);
   assert.ok(shallow.foot > 0 && shallow.foot < shallow.rim);
   assert.equal(shallow.foot, full.foot);
   assert.ok(shallow.rim < full.rim);
   assert.deepEqual(measure(0.05), shallow);
+  assert.deepEqual(measure(0.0005), first);
 });

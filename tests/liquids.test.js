@@ -23,6 +23,14 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
     t.mock.timers.tick(50);
     animate({ phase, remaining, paused });
   }
+  for (const fill of [0, 0.01, 0.4, 1]) {
+    updateFill({ cups: 10, fill });
+    frame('brewing', 10);
+    const halfLength = stream.geometry.parameters.height * stream.scale.y / 2;
+    const level = fill ? surface.position.y + surface.geometry.attributes.position.getY(0) * surface.scale.y : -0.5;
+    assert.ok(Math.abs(stream.position.y + halfLength - 1.96) < 1e-6);
+    assert.ok(Math.abs(stream.position.y - halfLength - level) < 1e-6);
+  }
   const { normal, position } = surface.geometry.attributes;
   frame('brewing', 10);
   const initial = normal.array.slice();
@@ -42,6 +50,18 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
 
   frame('finishing', 0.8);
   assert.ok(!stream.visible && drops.visible);
+  let closestDrop = Infinity;
+  for (let step = 0; step < 40; step++) {
+    t.mock.timers.tick(5);
+    animate({ phase: 'finishing', remaining: 0.8 });
+    const level = surface.position.y + position.getY(0) * surface.scale.y;
+    for (let i = 0; i < drops.count; i++) {
+      const matrix = drops.instanceMatrix.array;
+      const bottom = drops.position.y + matrix[i * 16 + 13] - matrix[i * 16 + 5];
+      closestDrop = Math.min(closestDrop, bottom - level);
+    }
+  }
+  assert.ok(closestDrop <= 0, 'a finishing drop touches the coffee');
   frame('done', 0);
   assert.ok(!stream.visible && !drops.visible && !bubbles.visible);
   const settled = position.array.slice();
