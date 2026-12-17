@@ -40,7 +40,8 @@ test('reset restores the selected batch during brewing and after completion', as
   assert.equal(element('cup-inc').disabled, true);
   assert.equal(element('cup-dec').disabled, true);
   assert.equal(coffee.visible, true);
-  assert.equal(surface.position.y, -0.5 + 1 / 3);
+  const halfway = surface.position.y;
+  assert.ok(halfway > coffee.position.y);
   assert.equal(water.visible, true);
   assert.ok(water.morphTargetInfluences[0] > fullTank);
   checkReset();
@@ -53,7 +54,7 @@ test('reset restores the selected batch during brewing and after completion', as
   t.mock.timers.tick(294000);
   assert.equal(element('timer').textContent, '00:00');
   assert.equal(element('start-label').textContent, 'Brew again');
-  assert.equal(surface.position.y, -0.5 + 2 / 3);
+  assert.ok(surface.position.y > halfway);
   assert.equal(water.visible, false);
   assert.equal(notes.length, 3);
   checkReset();

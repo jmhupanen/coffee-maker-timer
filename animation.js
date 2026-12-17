@@ -3,7 +3,7 @@ import { TANK_LEVELS } from './timer.js';
 
 const TANK_DEPTH = 91;
 const CUPS_TO_COVER_BASE = 0.1;
-const CARAFE_HEIGHT_PER_CUP = 1 / 12;  // Fraction of the liquid mesh, leaving headroom at 10 cups.
+let tankVolume;
 
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
 let waterMesh, bubbles, stream, drops;
@@ -54,7 +54,7 @@ function reflectionMap() {
   return map;
 }
 
-export function initAnimation({ scene, tank, spray: sprayPosition, carafeCenter, fillHeight, carafeRadius }) {
+export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, carafeCenter, fillHeight, carafeRadius }) {
   spray = sprayPosition;
   const liquid = { envMap: reflectionMap(), ior: 1.33, roughness: 0.13 };
   const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24 });
@@ -81,7 +81,6 @@ export function initAnimation({ scene, tank, spray: sprayPosition, carafeCenter,
   coffeeMesh.visible = false;
   coffeeMesh.position.y = -carafeH / 2;
   carafeGroup.add(coffeeMesh);
-  carafeGroup.userData.h = carafeH;
 
   coffeeSurfaceGeo = new THREE.RingGeometry(0, 1, SEGMENTS, 28).rotateX(-Math.PI / 2);
   const pos = coffeeSurfaceGeo.attributes.position;
@@ -121,14 +120,11 @@ export function initAnimation({ scene, tank, spray: sprayPosition, carafeCenter,
   steam.position.copy(spray);
   scene.add(steam);
   resetSteam();
-  if (tank) {
-    waterMesh = buildTankWater(liquid);
-    tank.add(waterMesh);
-  }
+  waterMesh = buildTankWater(liquid, tank, modelScale);
 }
 
 // Inner dimensions of Watr.Tank in millimetres, inset slightly from the walls.
-function buildTankWater(liquid) {
+function buildTankWater(liquid, tank, modelScale) {
   const shape = new THREE.Shape();
   const radius = 20;
   const corners = [[48.6, 32.4], [-48.6, 32.4], [-48.6, -32.4], [48.6, -32.4]];
@@ -143,7 +139,11 @@ function buildTankWater(liquid) {
   tube.absarc(0, 2.1, 15.5, 0, Math.PI * 2, true);
   shape.holes.push(tube);
 
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: TANK_DEPTH, bevelEnabled: false });
+  const curveSegments = 12;
+  const { shape: outline, holes } = shape.extractPoints(curveSegments);
+  const area = Math.abs(THREE.ShapeUtils.area(outline)) - Math.abs(THREE.ShapeUtils.area(holes[0]));
+  const dx = 6.5, dy = 10.2;
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: TANK_DEPTH, bevelEnabled: false, curveSegments });
   const position = geometry.attributes.position;
   const empty = position.clone();
   for (let i = 0; i < position.count; i++) {
@@ -152,7 +152,7 @@ function buildTankWater(liquid) {
     empty.setZ(i, 0);
     // Widen the top rim along the tank's taper, keeping the tube vertical.
     if (Math.hypot(x, y - 2.1) > 16) {
-      position.setXY(i, x + Math.sign(x) * 6.5, y + Math.sign(y) * 10.2);
+      position.setXY(i, x + Math.sign(x) * dx, y + Math.sign(y) * dy);
     }
   }
   geometry.computeVertexNormals();
@@ -171,7 +171,7 @@ function buildTankWater(liquid) {
     ...liquid, color: 0x518ea9, transparent: true, opacity: 0.24, depthWrite: false,
   });
   const mesh = new THREE.Mesh(geometry, waterMat);
-  const surface = new THREE.Mesh(waterSurface(shape), new THREE.MeshPhysicalMaterial({
+  const surface = new THREE.Mesh(waterSurface(shape, dx, dy), new THREE.MeshPhysicalMaterial({
     ...liquid, color: 0x6ea5bc, transparent: true, opacity: 0.36, depthWrite: false,
     side: THREE.DoubleSide, forceSinglePass: true,
   }));
@@ -184,11 +184,19 @@ function buildTankWater(liquid) {
   mesh.scale.setScalar(0.001);
   mesh.position.set(0, TANK_LEVELS[0] / 1000, 0.14443);
   mesh.visible = false;
+  tank?.add(mesh);
+
+  // Integrate the expanding rectangle. Rounded corners and tube have constant area.
+  mesh.updateWorldMatrix(true, false);
+  const volumeScale = tank ? Math.abs(mesh.matrixWorld.determinant()) : (modelScale / 1000) ** 3;
+  const width = 2 * (corners[0][0] + radius), depth = 2 * (corners[0][1] + radius);
+  tankVolume = f => volumeScale * TANK_DEPTH * f *
+    (area + (width * dy + depth * dx) * f + 4 * dx * dy * f * f / 3);
   return mesh;
 }
 
 // Both the outer wall and the tube pull the surface up at the contact line.
-function waterSurface(shape) {
+function waterSurface(shape, dx, dy) {
   const full = [], empty = [], indices = [];
   const { shape: outer, holes: [inner] } = shape.extractPoints(12);
   const faces = THREE.ShapeUtils.triangulateShape(outer, [inner]);
@@ -204,8 +212,8 @@ function waterSurface(shape) {
         const inset = (1 - t) * (wall ? -0.035 : 0.12);
         const u = x * (1 + inset), v = y + (y - (wall ? 0 : 2.1)) * inset;
         empty.push(u, v, 0);
-        full.push(u + (wall ? Math.sign(x) * 6.5 : 0),
-          v + (wall ? Math.sign(y) * 10.2 : 0), TANK_DEPTH - 1.6 * (1 - t ** 3));
+        full.push(u + (wall ? Math.sign(x) * dx : 0),
+          v + (wall ? Math.sign(y) * dy : 0), TANK_DEPTH - 1.6 * (1 - t ** 3));
         if (!row) continue;
         const a = start + i, b = start + (i + 1) % loop.length;
         indices.push(a - count, a, b, a - count, b, b - count);
@@ -303,11 +311,28 @@ function tankFill(remainingCups) {
   return (height - TANK_LEVELS[0]) / TANK_DEPTH;
 }
 
-// Clip the lathe at the waterline so the foot never stretches as coffee rises.
-function setCoffeeLevel(brewedCups) {
-  const height = brewedCups * CARAFE_HEIGHT_PER_CUP * carafeGroup.userData.h;
-  // Ease the pool outward until it meets the glass.
-  const spread = 1 - Math.max(0, 1 - brewedCups / CUPS_TO_COVER_BASE) ** 2;
+// Each pair of rings encloses a polygonal frustum. Within it, volume
+// interpolates linearly between the cubes of the two radii.
+const unitArea = SEGMENTS * Math.sin(2 * Math.PI / SEGMENTS) / 2;
+function coffeeHeight(volume) {
+  for (let j = 2; j < coffeeProfile.length; j++) {
+    const { x: a, y: bottom } = coffeeProfile[j - 1];
+    const { x: b, y: top } = coffeeProfile[j];
+    const capacity = unitArea * (top - bottom) * (a * a + a * b + b * b) / 3;
+    if (volume <= capacity) {
+      const r = Math.cbrt(lerp(a ** 3, b ** 3, volume / capacity));
+      return bottom + 3 * volume / (unitArea * (a * a + a * r + r * r));
+    }
+    volume -= capacity;
+  }
+  return coffeeProfile.at(-1).y;
+}
+
+function setCoffeeLevel(brewedCups, volume) {
+  // Grow in all three dimensions at first, easing out as the pool meets the glass.
+  const t = Math.cbrt(Math.min(1, brewedCups / CUPS_TO_COVER_BASE));
+  const spread = t * (1.5 - 0.5 * t * t);
+  const height = coffeeHeight(volume / (spread * spread));
   const pos = coffeeMesh.geometry.attributes.position;
   let radius = 0;
   for (let j = 1; j < coffeeProfile.length; j++) {
@@ -328,19 +353,18 @@ function setCoffeeLevel(brewedCups) {
 }
 
 export function updateFill({ cups, fill }) {
+  const waterFill = tankFill((1 - fill) * cups);
   if (coffeeMesh && carafeGroup) {
     const brewedCups = fill * cups;
-    const effectiveFill = brewedCups * CARAFE_HEIGHT_PER_CUP;
     coffeeMesh.visible = brewedCups > 0;
     coffeeSurfaceMesh.visible = coffeeMesh.visible;
-    if (coffeeMesh.visible) setCoffeeLevel(brewedCups);
+    if (coffeeMesh.visible) setCoffeeLevel(brewedCups, tankVolume(tankFill(cups)) - tankVolume(waterFill));
     // A shallow pool lets more amber light through.
-    coffeeMesh.material.color.setHex(0x53200a).lerp(darkCoffee, 1 - Math.exp(-effectiveFill * 18));
+    coffeeMesh.material.color.setHex(0x53200a).lerp(darkCoffee, 1 - Math.exp(-brewedCups * 1.5));
   }
 
   if (waterMesh) {
-    const waterFill = tankFill((1 - fill) * cups);
-    waterMesh.visible = waterFill > 0.001;
+    waterMesh.visible = waterFill > 0;
     waterMesh.morphTargetInfluences[0] = 1 - waterFill;
   }
 }

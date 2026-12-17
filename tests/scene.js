@@ -14,9 +14,10 @@ export function setMachineColor() {}
 export function finishLoading() {
   const scene = new Scene();
   const tank = new Group();
+  tank.scale.setScalar(8.8828); // Model scale at 3.6 scene units tall.
   deliverModel({
     scene, tank, spray: new Vector3(0, 2, 0), lidY: 1,
-    carafeCenter: new Vector3(), fillHeight: 1, carafeRadius: 0.4,
+    carafeCenter: new Vector3(), fillHeight: 1, carafeRadius: 0.587,
   });
   const carafe = scene.children.find(child => child.isGroup);
   const [coffee, surface, bubbles] = carafe.children;

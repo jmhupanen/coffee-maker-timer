@@ -321,7 +321,7 @@ function prepareModel(model) {
   console.log(`[overlay] lidY=${lidY.toFixed(2)}  carafeCenter=(${carafeCenter.toArray().map(v => v.toFixed(2))})`);
 
   const tank = model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Watr.Tank'));
-  return { scene, tank, spray, lidY, carafeCenter, fillHeight, carafeRadius };
+  return { scene, tank, modelScale: s, spray, lidY, carafeCenter, fillHeight, carafeRadius };
 }
 
 // ── Machine colour (applied to all body meshes found in the real model) ───────
