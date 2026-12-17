@@ -162,6 +162,8 @@ export function loadModel(onReady, onError) {
     gltf => {
       dracoLoader.dispose();
       onReady(prepareModel(gltf.scene));
+      // Three.js also compiles hidden meshes, including the stream and carafe liquids.
+      renderer.compileAsync(scene, camera).catch(err => console.warn('Shader warmup failed:', err));
       invalidateShadows();
     },
     (xhr) => console.log(`Loading model… ${Math.round(xhr.loaded / xhr.total * 100)}%`),
