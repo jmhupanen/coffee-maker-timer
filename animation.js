@@ -1,11 +1,12 @@
 import * as THREE from 'https://esm.sh/three@0.187.0';
 import { CUPS_TO_COVER_BASE, PIPE_FILL_START, PUMP_START, TANK_LEVELS } from './timer.js';
+import { reflections } from './reflections.js';
 
 const TANK_DEPTH = 91;
 let tankVolume;
 
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
-let waterMesh, bubbles, stream, drops;
+let waterMesh, waterSurfaceMat, bubbles, stream, drops;
 const toTube = new THREE.Vector3();
 let pipe, column, air;
 const particle = new THREE.Object3D();
@@ -35,33 +36,24 @@ let animationTime = 0;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-// Soft window reflections shared by the liquids, independent of the model lighting.
-function reflectionMap() {
-  const width = 256, height = 128;
-  const pixels = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const reflection = Math.exp(-(((y - 82) / 22) ** 4)) *
-        (Math.exp(-(((x - 130) / 10) ** 4)) + 0.6 * Math.exp(-(((x - 48) / 16) ** 4)));
-      const light = 5 + 230 * reflection;
-      const i = (y * width + x) * 4;
-      pixels[i] = pixels[i + 1] = pixels[i + 2] = light;
-      pixels[i + 3] = 255;
-    }
-  }
-  const map = new THREE.DataTexture(pixels, width, height);
-  map.mapping = THREE.EquirectangularReflectionMapping;
-  map.needsUpdate = true;
-  return map;
-}
-
 export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, dripTip, tube, carafeCenter, fillHeight, carafeRadius }) {
   spray = sprayPosition;
-  const liquid = { envMap: reflectionMap(), ior: 1.33, roughness: 0.13 };
-  const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24, transparent: true });
+  const liquid = { envMap: reflections, envMapIntensity: 1.6, ior: 1.333, roughness: 0.065 };
+  const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.14, transparent: true });
+  // The light path across a round pot shortens toward its silhouette.
+  // Tint just the diffuse component so window reflections stay neutral.
+  coffeeMat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      float chord = abs(dot(normal, normalize(vViewPosition)));
+      float amber = exp(-7.0 * chord);
+      diffuseColor.rgb += vec3(0.095, 0.019, 0.002) * amber;
+      diffuseColor.a *= 1.0 - 0.42 * amber;
+    `);
+  };
   const coffeeSurfaceMat = new THREE.MeshPhysicalMaterial({ ...liquid, vertexColors: true });
   const dripMat = new THREE.MeshPhysicalMaterial({
-    ...liquid, color: 0x50200a, transparent: true, opacity: 0.83,
+    ...liquid, color: 0x703009, transparent: true, opacity: 0.8,
   });
 
   // Carafe group — holds the coffee liquid
@@ -88,7 +80,7 @@ export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, d
   const pos = coffeeSurfaceGeo.attributes.position;
   surfaceWaves = [];
   const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
-  const edge = new THREE.Color(0x381805);
+  const edge = new THREE.Color(0x532407);
   const tint = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -194,6 +186,17 @@ function animatePipe(phase, elapsed) {
   air.instanceMatrix.needsUpdate = true;
 }
 
+// Three r187 clears the transmission buffer to half-alpha white on transparent
+// canvases. Remove that premultiplied white where the dark CSS backdrop shows.
+function adaptWaterBackdrop(shader) {
+  const transmission = THREE.ShaderChunk.transmission_pars_fragment.replace(
+    'vec3 attenuatedColor = transmittance * transmittedLight.rgb;',
+    `transmittedLight.rgb = max(vec3(0.0), transmittedLight.rgb - (1.0 - transmittedLight.a));
+     vec3 attenuatedColor = transmittance * transmittedLight.rgb;`
+  );
+  shader.fragmentShader = shader.fragmentShader.replace('#include <transmission_pars_fragment>', transmission);
+}
+
 // Inner dimensions of Watr.Tank in millimetres, inset slightly from the walls.
 function buildTankWater(liquid, tank, modelScale) {
   const shape = new THREE.Shape();
@@ -238,18 +241,24 @@ function buildTankWater(liquid, tank, modelScale) {
   }
   geometry.setIndex(sides);
   geometry.clearGroups();
-  const waterMat = new THREE.MeshPhysicalMaterial({
-    ...liquid, color: 0x518ea9, transparent: true, opacity: 0.24, depthWrite: false,
-  });
+  // Thickness uses local millimetres. Attenuation distance uses scene units.
+  const water = {
+    ...liquid, color: 0xc3ebf8, roughness: 0.045, transmission: 0.97,
+    attenuationColor: 0x9bdeef, attenuationDistance: 2.5,
+    transparent: true, depthWrite: false,
+  };
+  const waterMat = new THREE.MeshPhysicalMaterial({ ...water, thickness: 32 });
   const mesh = new THREE.Mesh(geometry, waterMat);
-  const surface = new THREE.Mesh(waterSurface(shape, dx, dy), new THREE.MeshPhysicalMaterial({
-    ...liquid, color: 0x6ea5bc, transparent: true, opacity: 0.36, depthWrite: false,
+  waterSurfaceMat = new THREE.MeshPhysicalMaterial({
+    ...water, thickness: TANK_DEPTH, transmission: 0.91,
     side: THREE.DoubleSide, forceSinglePass: true,
-  }));
+  });
+  const surface = new THREE.Mesh(waterSurface(shape, dx, dy), waterSurfaceMat);
   surface.morphTargetInfluences = mesh.morphTargetInfluences;
+  waterMat.onBeforeCompile = waterSurfaceMat.onBeforeCompile = adaptWaterBackdrop;
   surface.renderOrder = 2;
   mesh.add(surface);
-  // Blend water after the transparent tank walls even when their depth order flips.
+  // Within the transmission pass, draw the meniscus last.
   mesh.renderOrder = 1;
   mesh.rotation.x = -Math.PI / 2;
   mesh.scale.setScalar(0.001);
@@ -440,6 +449,7 @@ export function updateFill({ cups, tankCups, fill }) {
 
   if (waterMesh) {
     waterMesh.visible = waterFill > 0;
+    waterSurfaceMat.thickness = TANK_DEPTH * waterFill;
     waterMesh.morphTargetInfluences[0] = 1 - waterFill;
   }
 }

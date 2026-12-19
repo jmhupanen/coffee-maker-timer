@@ -2,6 +2,7 @@ import * as THREE from 'https://esm.sh/three@0.187.0';
 import { OrbitControls } from 'https://esm.sh/three@0.187.0/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'https://esm.sh/three@0.187.0/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'https://esm.sh/three@0.187.0/addons/loaders/DRACOLoader.js';
+import { reflections } from './reflections.js';
 
 let renderer, camera, scene, controls;
 const bodyMeshes = [];   // model meshes that respond to colour swatches
@@ -69,6 +70,8 @@ export function initScene(onTick) {
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // Keep the refraction buffer at CSS resolution on high-density screens.
+  renderer.transmissionResolutionScale = 1 / renderer.getPixelRatio();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   canvas.addEventListener('webglcontextrestored', invalidateShadows);
@@ -277,10 +280,13 @@ function prepareModel(model) {
       child.material = Array.isArray(child.material) ? [glMat] : glMat;
       glMat.transparent = true;
       glMat.depthWrite = false;
-      glMat.color.set(0x08090e);
-      glMat.roughness = 0.04;
-      glMat.metalness = 0.08;
-      glMat.opacity = 0.22;
+      // Keep glass in the transparent pass so it overlays the refracted water.
+      glMat.envMap = reflections;
+      glMat.envMapIntensity = 2.4;
+      glMat.color.set(0x0b1014);
+      glMat.roughness = 0.055;
+      glMat.metalness = 0;
+      glMat.opacity = 0.2;
       if ((glMat.transmission ?? 0) > 0) glMat.transmission = 0;
       glassCandidates.push({
         name: child.name, mesh: child, box: mb, center: mc,

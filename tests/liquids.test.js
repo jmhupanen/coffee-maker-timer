@@ -8,10 +8,15 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
   const { water, surface, bubbles, stream, drops } = finishLoading();
   const { updateFill, animate, resetAnimation } = await import('../animation.js');
   const [waterline] = water.children;
+  assert.ok(water.material.transmission > 0 && waterline.material.transmission > 0);
+  assert.equal(water.material.envMap, surface.material.envMap);
   for (const cups of [1, 6, 10]) {
     updateFill({ cups, tankCups: cups * 0.6, fill: 0.4 });
     assert.equal(waterline.morphTargetInfluences[0], water.morphTargetInfluences[0]);
     const rim = waterline.geometry.attributes.position;
+    const fullDepth = Math.max(...Array.from({ length: rim.count }, (_, i) => rim.getZ(i)));
+    const depth = fullDepth * (1 - waterline.morphTargetInfluences[0]);
+    assert.ok(Math.abs(waterline.material.thickness - depth) < 1e-5);
     const empty = waterline.geometry.morphAttributes.position[0];
     for (let i = 0; i < rim.count; i++) {
       assert.ok(Math.hypot(rim.getX(i), rim.getY(i) - 2.1) >= 15.499);
