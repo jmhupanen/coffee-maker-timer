@@ -130,9 +130,20 @@ export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, d
 // Watr.Tank.003 has a 7 mm inner radius from Y 191 to 291 mm.
 const PIPE_HEIGHT = 100;
 const PIPE_RADIUS = 6.7;
-// Space the longer bubbles farther apart, with smaller ones in the gaps.
-const BUBBLE_OFFSETS = [0, 24, 41, 58, 82, 99, 116];
-const BUBBLE_PERIOD = 140;
+// Lay out the train by edge gaps so longer bubbles have room to pulse.
+const pipeBubbles = [];
+let bubblePeriod = 0;
+function addPipeBubble(radius, halfHeight, gap) {
+  pipeBubbles.push({ offset: bubblePeriod + halfHeight, radius, halfHeight });
+  bubblePeriod += 2 * halfHeight + gap;
+}
+for (let i = 0; i < 12; i++) {
+  const lengthBias = 2 * Math.sin(i * 2.4 + 1);
+  addPipeBubble(PIPE_RADIUS, 12 + lengthBias, 4.5 + 1.5 * Math.sin(i * 4));
+  addPipeBubble(PIPE_RADIUS, 12 - lengthBias, 3 + Math.cos(i * 1.7));
+  const radius = 2.5 + 0.4 * Math.sin(i * 3.7);
+  addPipeBubble(radius, radius * 1.2, 3 + Math.sin(i * 2.1));
+}
 function buildPipeFlow(tank, liquid) {
   pipe = new THREE.Group();
   pipe.position.set(0, 0.1911, 0.14233);
@@ -147,7 +158,7 @@ function buildPipeFlow(tank, liquid) {
   column.renderOrder = 1;
   air = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshPhysicalMaterial({
     ...liquid, color: 0x86bed0, roughness: 0.05, transparent: true, opacity: 0.55, depthWrite: false,
-  }), BUBBLE_OFFSETS.length);
+  }), pipeBubbles.length);
   air.renderOrder = 2;
   air.frustumCulled = false;
   pipe.add(column, air);
@@ -165,12 +176,13 @@ function animatePipe(phase, elapsed) {
   if (!air.visible) return;
   const time = (elapsed - PUMP_START) * 1.8;
   // Carry the bubbles together so the wide ones never pass through each other.
-  const travel = 2.5 + time * 105 + 2 * Math.sin(time * 9);
+  const travel = pipeBubbles[0].offset + 2.5 + time * 105 + 2 * Math.sin(time * 9);
   for (let i = 0; i < air.count; i++) {
-    const y = Math.min(height, Math.max(0, travel - BUBBLE_OFFSETS[i]) % BUBBLE_PERIOD);
-    const small = i % 3 === 2;
-    const radius = small ? 1.5 + i * 0.3 : PIPE_RADIUS;
-    const halfHeight = small ? radius * 1.2 : 10 + Math.sin(i * 2 + time * 4);
+    const bubble = pipeBubbles[i];
+    const y = Math.min(height, Math.max(0, travel - bubble.offset) % bubblePeriod);
+    const radius = bubble.radius;
+    const small = radius < PIPE_RADIUS;
+    const halfHeight = bubble.halfHeight + (small ? 0 : Math.sin(i * 2 + time * 4));
     const scale = Math.min(1, y / halfHeight, (height - y) / halfHeight);
     const angle = i * 2.4 + time * 3;
     const offset = small ? 2.5 : 0;

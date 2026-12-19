@@ -51,10 +51,11 @@ test('pipe fills over the last ten seconds of heating and bubbles only while pum
   assert.ok(!stream.visible);
   assert.notDeepEqual(air.instanceMatrix.array, frozen);
   const radius = column.geometry.parameters.radiusTop;
-  for (let frame = 0; frame < 32; frame++) {
+  const lengths = [], spacings = [];
+  for (let frame = 0; frame < 100; frame++) {
     step(10);
     const spans = [];
-    let wide = 0;
+    const centers = [];
     for (let i = 0; i < air.count; i++) {
       const m = air.instanceMatrix.array.subarray(i * 16);
       assert.equal(m[0], m[10]);
@@ -64,13 +65,18 @@ test('pipe fills over the last ten seconds of heating and bubbles only while pum
       spans.push([m[13] - m[5], m[13] + m[5]]);
       if (m[0] >= radius - 1e-5) {
         assert.ok(m[5] >= 9);
-        wide++;
+        lengths.push(2 * m[5]);
+        centers.push(m[13]);
       }
     }
     spans.sort((a, b) => a[0] - b[0]);
     for (let i = 1; i < spans.length; i++) assert.ok(spans[i - 1][1] < spans[i][0]);
-    assert.ok(wide >= 2 && wide < spans.length);
+    assert.ok(centers.length >= 2 && centers.length < spans.length);
+    centers.sort((a, b) => a - b);
+    for (let i = 1; i < centers.length; i++) spacings.push(centers[i] - centers[i - 1]);
   }
+  assert.ok(Math.max(...lengths) - Math.min(...lengths) > 8);
+  assert.ok(Math.max(...spacings) - Math.min(...spacings) > 12);
   element('reset-btn').click();
   assert.ok(!pipe.visible);
 
