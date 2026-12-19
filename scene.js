@@ -175,6 +175,22 @@ export function loadModel(onReady, onError) {
   );
 }
 
+function findDripTip(model) {
+  // The bottom ring of Holder is the outlet. Its primitives are separate meshes.
+  const ring = new THREE.Box3();
+  const point = new THREE.Vector3();
+  model.getObjectByName('Holder')?.traverse(child => {
+    if (!child.isMesh) return;
+    const positions = child.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(child.matrixWorld);
+      if (point.y < ring.min.y) ring.makeEmpty();
+      if (point.y <= ring.min.y) ring.expandByPoint(point);
+    }
+  });
+  return ring.isEmpty() ? null : ring.getCenter(new THREE.Vector3());
+}
+
 function prepareModel(model) {
   const spray = new THREE.Vector3();   // sprayhead world position
   let lidY = 0;                 // world Y of carafe lid top
@@ -321,7 +337,10 @@ function prepareModel(model) {
   console.log(`[overlay] lidY=${lidY.toFixed(2)}  carafeCenter=(${carafeCenter.toArray().map(v => v.toFixed(2))})`);
 
   const tank = model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Watr.Tank'));
-  return { scene, tank, modelScale: s, spray, lidY, carafeCenter, fillHeight, carafeRadius };
+  // Centre of the Pan.Lid tube entrance in the GLB's model coordinates.
+  const tube = model.localToWorld(new THREE.Vector3(0, 0.18851, -0.06637));
+  const dripTip = findDripTip(model) ?? new THREE.Vector3(tube.x, lidY, tube.z);
+  return { scene, tank, modelScale: s, spray, dripTip, tube, lidY, carafeCenter, fillHeight, carafeRadius };
 }
 
 // ── Machine colour (applied to all body meshes found in the real model) ───────

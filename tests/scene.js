@@ -17,6 +17,7 @@ export function finishLoading() {
   tank.scale.setScalar(8.8828); // Model scale at 3.6 scene units tall.
   deliverModel({
     scene, tank, spray: new Vector3(0, 2, 0), lidY: 1,
+    dripTip: new Vector3(0, 1.1, -0.028), tube: new Vector3(0, 0.9, 0),
     carafeCenter: new Vector3(), fillHeight: 1, carafeRadius: 0.587,
   });
   const carafe = scene.children.find(child => child.isGroup);

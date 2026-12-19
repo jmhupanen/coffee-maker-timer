@@ -28,8 +28,16 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
     frame('brewing', 90);
     const halfLength = stream.geometry.parameters.height * stream.scale.y / 2;
     const level = fill ? surface.position.y + surface.geometry.attributes.position.getY(0) * surface.scale.y : -0.5;
-    assert.ok(Math.abs(stream.position.y + halfLength - 1.96) < 1e-6);
+    assert.ok(Math.abs(stream.position.y + halfLength - 1.1) < 1e-6);
     assert.ok(Math.abs(stream.position.y - halfLength - level) < 1e-6);
+    const { radialSegments, heightSegments } = stream.geometry.parameters;
+    const vertices = stream.geometry.attributes.position;
+    for (let row = 0; row <= heightSegments; row++) {
+      const i = row * (radialSegments + 1);
+      const z = stream.position.z + (vertices.getZ(i) + vertices.getZ(i + radialSegments / 2)) / 2;
+      const y = stream.position.y + vertices.getY(i) * stream.scale.y;
+      assert.ok(Math.abs(z + 0.14 * Math.max(0, y - 0.9)) < 1e-6);
+    }
   }
   const { normal, position } = surface.geometry.attributes;
   frame('brewing', 90);
@@ -57,7 +65,10 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
     const level = surface.position.y + position.getY(0) * surface.scale.y;
     for (let i = 0; i < drops.count; i++) {
       const matrix = drops.instanceMatrix.array;
-      const bottom = drops.position.y + matrix[i * 16 + 13] - matrix[i * 16 + 5];
+      const y = drops.position.y + matrix[i * 16 + 13];
+      const z = drops.position.z + matrix[i * 16 + 14];
+      assert.ok(Math.abs(z + 0.14 * Math.max(0, y - 0.9)) < 1e-6);
+      const bottom = y - matrix[i * 16 + 5];
       closestDrop = Math.min(closestDrop, bottom - level);
     }
   }

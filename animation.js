@@ -6,6 +6,7 @@ let tankVolume;
 
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
 let waterMesh, bubbles, stream, drops;
+const toTube = new THREE.Vector3();
 let pipe, column, air;
 const particle = new THREE.Object3D();
 let coffeeProfile, surfaceWaves;
@@ -54,7 +55,7 @@ function reflectionMap() {
   return map;
 }
 
-export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, carafeCenter, fillHeight, carafeRadius }) {
+export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, dripTip, tube, carafeCenter, fillHeight, carafeRadius }) {
   spray = sprayPosition;
   const liquid = { envMap: reflectionMap(), ior: 1.33, roughness: 0.13 };
   const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24 });
@@ -107,7 +108,8 @@ export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, c
   carafeGroup.add(bubbles);
 
   stream = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.008, 1, streamRing.length - 1, 16, true), dripMat);
-  stream.position.set(spray.x, spray.y - 0.04, spray.z);
+  stream.position.copy(dripTip);
+  toTube.subVectors(tube, dripTip);
   stream.visible = false;
   scene.add(stream);
   drops = new THREE.InstancedMesh(sphere, dripMat, 3);
@@ -490,6 +492,11 @@ function animateSurface(flow) {
 
 const DRIP_SECONDS = 10;
 
+// Follow the incline to the lid, then fall straight down the tube.
+function pourProgress(distance) {
+  return Math.min(1, distance / -toTube.y);
+}
+
 function animateStream(flow, remaining) {
   const { radialSegments, heightSegments } = stream.geometry.parameters;
   // The first ring vertex is the moving center of the coffee surface.
@@ -506,6 +513,7 @@ function animateStream(flow, remaining) {
     const pos = stream.geometry.attributes.position;
     for (let row = 0; row <= heightSegments; row++) {
       const t = row / heightSegments;
+      const progress = pourProgress(t * height);
       const phase = t * 9 - animationTime * 17;
       const width = (0.014 - 0.006 * t) * (1 + 0.13 * Math.sin(phase)) *
         Math.sqrt(flow);
@@ -513,8 +521,8 @@ function animateStream(flow, remaining) {
       for (let i = 0; i <= radialSegments; i++) {
         const { sin, cos } = streamRing[i];
         pos.setXYZ(row * (radialSegments + 1) + i,
-          width * sin + drift,
-          0.5 - t, width * cos);
+          width * sin + drift + toTube.x * progress,
+          0.5 - t, width * cos + toTube.z * progress);
       }
     }
     pos.needsUpdate = true;
@@ -525,7 +533,9 @@ function animateStream(flow, remaining) {
       const age = (animationTime * 1.7 + i / drops.count) % 1;
       // Keep individual drops visible until the last half second of drainage.
       const size = 0.013 * Math.min(1, age * 8, remaining / 0.5);
-      particle.position.set(0, -height * age * age, 0);
+      const distance = height * age * age;
+      const progress = pourProgress(distance);
+      particle.position.set(toTube.x * progress, -distance, toTube.z * progress);
       particle.scale.set(size, size * (1 + age), size);
       particle.updateMatrix();
       drops.setMatrixAt(i, particle.matrix);
