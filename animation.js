@@ -10,7 +10,7 @@ const toTube = new THREE.Vector3();
 let pipe, column, air;
 const particle = new THREE.Object3D();
 let coffeeProfile, surfaceWaves;
-const darkCoffee = new THREE.Color(0x160702);
+const darkCoffee = new THREE.Color(0x080403);
 const SEGMENTS = 64;
 function ringDirections(segments) {
   return Array.from({ length: segments + 1 }, (_, i) => {
@@ -58,7 +58,7 @@ function reflectionMap() {
 export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, dripTip, tube, carafeCenter, fillHeight, carafeRadius }) {
   spray = sprayPosition;
   const liquid = { envMap: reflectionMap(), ior: 1.33, roughness: 0.13 };
-  const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24 });
+  const coffeeMat = new THREE.MeshPhysicalMaterial({ ...liquid, roughness: 0.24, transparent: true });
   const coffeeSurfaceMat = new THREE.MeshPhysicalMaterial({ ...liquid, vertexColors: true });
   const dripMat = new THREE.MeshPhysicalMaterial({
     ...liquid, color: 0x50200a, transparent: true, opacity: 0.83,
@@ -79,6 +79,7 @@ export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, d
   const body = new THREE.LatheGeometry(coffeeProfile, SEGMENTS);
   body.computeBoundingSphere();
   coffeeMesh = new THREE.Mesh(body, coffeeMat);
+  coffeeMesh.renderOrder = -1; // Draw the coffee before the transparent carafe glass.
   coffeeMesh.visible = false;
   coffeeMesh.position.y = -carafeH / 2;
   carafeGroup.add(coffeeMesh);
@@ -87,13 +88,13 @@ export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, d
   const pos = coffeeSurfaceGeo.attributes.position;
   surfaceWaves = [];
   const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
-  const edge = new THREE.Color(0x512208);
+  const edge = new THREE.Color(0x381805);
   const tint = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const r = Math.hypot(x, z);
     surfaceWaves.push(waveProfile(x, z, r));
-    tint.setHex(0x220b03).lerp(edge, r ** 24).toArray(colors.array, i * 3);
+    tint.setHex(0x0c0503).lerp(edge, r ** 24).toArray(colors.array, i * 3);
   }
   coffeeSurfaceGeo.setAttribute('color', colors);
   coffeeSurfaceMesh = new THREE.Mesh(coffeeSurfaceGeo, coffeeSurfaceMat);
@@ -418,7 +419,11 @@ export function updateFill({ cups, tankCups, fill }) {
     coffeeSurfaceMesh.visible = coffeeMesh.visible;
     if (coffeeMesh.visible) setCoffeeLevel(brewedCups, tankVolume(tankFill(cups)) * fill);
     // A shallow pool lets more amber light through.
-    coffeeMesh.material.color.setHex(0x53200a).lerp(darkCoffee, 1 - Math.exp(-brewedCups * 1.5));
+    const density = 1 - Math.exp(-brewedCups * 3);
+    coffeeMesh.material.color.setHex(0x381806).lerp(darkCoffee, density);
+    coffeeMesh.material.opacity = lerp(0.93, 0.995, density);
+    // The surface dominates the view while the first drops spread across the base.
+    coffeeSurfaceMesh.material.color.setRGB(1 + 1.5 * (1 - density), 2 - density, 1);
   }
 
   if (waterMesh) {

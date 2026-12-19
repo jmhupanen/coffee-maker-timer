@@ -54,17 +54,37 @@ test('coffee spreads across the base and continues filling after the tank emptie
 
   const first = measure(0.0005);
   assert.ok(coffee.visible && surface.visible);
+  assert.equal(coffee.material.transparent, true);
+  const firstOpacity = coffee.material.opacity;
+  assert.ok(firstOpacity > 0.93 && firstOpacity < 0.94);
+  const firstColor = coffee.material.color.clone();
+  const firstTint = surface.material.color.clone();
   const spreading = measure(0.005);
   const shallow = measure(0.05);
+  const shallowOpacity = coffee.material.opacity;
+  assert.ok(shallowOpacity > firstOpacity && shallowOpacity < 0.995);
+  assert.ok(coffee.material.color.r < firstColor.r);
+  assert.ok(surface.material.color.r < firstTint.r);
+  updateFill({ cups: 3, tankCups: 0, fill: 0.1 });
+  assert.equal(coffee.material.opacity, shallowOpacity);
   assert.ok(first.foot > 0 && first.foot < shallow.foot / 2);
   assert.ok(first.foot < spreading.foot && spreading.foot < shallow.foot);
   assert.ok(first.rim < spreading.rim && spreading.rim < shallow.rim);
   const full = measure(1);
+  assert.ok(Math.abs(coffee.material.opacity - 0.995) < 1e-6);
+  assert.equal(surface.material.color.getHex(), 0xffffff);
+  assert.equal(surface.material.transparent, false);
+  assert.equal(surface.material.opacity, 1);
   assert.ok(shallow.foot > 0 && shallow.foot < shallow.rim);
   assert.equal(shallow.foot, full.foot);
   assert.ok(shallow.rim < full.rim);
   assert.deepEqual(measure(0.05), shallow);
+  updateFill({ cups: 6, tankCups: 6, fill: 0 });
+  assert.equal(coffee.material.opacity, 0.93);
+  assert.equal(coffee.material.color.getHex(), 0x381806);
   assert.deepEqual(measure(0.0005), first);
+  assert.equal(coffee.material.opacity, firstOpacity);
+  assert.ok(surface.material.color.equals(firstTint));
 
   timer.reset();
   timer.changeCups(6 - timer.getState().cups);
