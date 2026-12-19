@@ -421,3 +421,73 @@ body {
 #attribution a:hover {
   color: var(--amber);
 }
+
+/* Viewer controls */
+.view-controls {
+  display: flex;
+  gap: 8px;
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 1;
+}
+.view-controls .icon-btn {
+  background: rgba(15, 15, 17, 0.8);
+}
+.view-controls .icon-btn:hover { color: var(--amber); border-color: var(--amber-glow); }
+#fullscreen-btn .collapse, .fullscreen #fullscreen-btn .expand { display: none; }
+.fullscreen #fullscreen-btn .collapse { display: block; }
+
+body:has(#site-main.fullscreen) { overflow: hidden; }
+body:has(#site-main.fullscreen) :is(#site-header, #attribution) { visibility: hidden; }
+#site-main.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  background: var(--bg-deep);
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.fullscreen #canvas-wrapper {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  aspect-ratio: auto;
+  border: none;
+  border-radius: 0;
+}
+.fullscreen #control-panel {
+  flex-flow: row nowrap;
+  align-items: center;
+  width: min(390px, 94%);
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.fullscreen #control-panel > :not(#timer-card, #action-card),
+.fullscreen #reset-btn, .fullscreen #finish-time, .fullscreen .fill-label { display: none; }
+.fullscreen .panel-card {
+  flex: 1;
+  padding: 0;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.fullscreen .phase-label { font-size: 0.65rem; margin: 0; }
+.fullscreen .timer-display { font-size: 1.8rem; margin-bottom: 8px; }
+.fullscreen .progress-track { height: 4px; margin: 0; }
+.fullscreen #start-btn { padding: 12px 6px; min-height: 44px; }
+@media (max-width: 370px) {
+  .fullscreen #start-icon { display: none; }
+}
+@media (max-height: 480px) {
+  .fullscreen .done-icon { display: none; }
+  .fullscreen #control-panel { padding-block: 6px; }
+  .fullscreen .timer-display { font-size: 1.3rem; margin-bottom: 4px; }
+}

@@ -139,12 +139,23 @@ export function initScene(onTick) {
   controls.maxPolarAngle = Math.PI * 0.84;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
+  controls.saveState();
   controls.addEventListener('change', requestRender);
+  document.getElementById('recenter-btn').addEventListener('click', () => {
+    // Drain any remaining pan or rotation before restoring the saved view.
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
+    controls.reset();
+  });
 
   const resize = () => {
     const w = wrapper.clientWidth, h = wrapper.clientHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // Keep a minimum horizontal field of view in portrait without changing orbit distance.
+    camera.zoom = Math.min(1, camera.aspect / 0.9);
+    controls.zoom0 = camera.zoom;
     camera.updateProjectionMatrix();
     requestRender();
   };
@@ -205,10 +216,12 @@ function prepareModel(model) {
   const s = TARGET_H / rawSize.y;
   model.scale.setScalar(s);
 
-  const rawCenter = raw.getCenter(new THREE.Vector3());
-  model.position.set(-rawCenter.x * s, -raw.min.y * s, -rawCenter.z * s);
-
-  model.traverse(child => { if (child.isMesh && child.name === 'BezierCurve') child.visible = false; });
+  // Keep the calibrated scale, then exclude the hidden cord and its low-hanging
+  // plug from placement. Box3 includes invisible children.
+  model.getObjectByName('BezierCurve')?.removeFromParent();
+  const machine = new THREE.Box3().setFromObject(model);
+  const center = machine.getCenter(new THREE.Vector3());
+  model.position.set(-center.x, -machine.min.y, -center.z);
 
   // Enable shadows + collect body meshes (colour swatches)
   model.traverse(child => {

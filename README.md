@@ -4,7 +4,8 @@ An interactive 3D coffee maker with a realistic brewing simulation, countdown ti
 
 ## Features
 
-- 3D coffee maker model with orbit/zoom controls
+- Orbit, pan, or zoom around the 3D coffee maker. Select **Recenter view** beside the full-screen button to restore the starting view.
+- Full-screen view with a compact countdown and brew controls. Use the top-right button to toggle it or press Escape to exit.
 - Brewing simulation with heating, brewing, and done phases
 - Animated coffee fill that grows inside the carafe as brewing progresses
 - Cup count (1–10) and machine color (8 choices) saved locally across reloads

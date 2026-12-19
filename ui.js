@@ -100,7 +100,47 @@ export function hideLoading() {
   document.getElementById('loading-overlay').classList.add('hidden');
 }
 
+function initFullscreen() {
+  const main = document.getElementById('site-main');
+  const button = document.getElementById('fullscreen-btn');
+  let fallback = false;
+
+  function sync() {
+    const active = fallback || document.fullscreenElement === main;
+    main.classList.toggle('fullscreen', active);
+    const label = active ? 'Exit full screen' : 'Enter full screen';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
+
+  document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('keydown', event => {
+    if (fallback && event.key === 'Escape') {
+      fallback = false;
+      sync();
+    }
+  });
+  button.addEventListener('click', async () => {
+    if (fallback) {
+      fallback = false;
+    } else if (document.fullscreenElement === main) {
+      // The browser may already be exiting in response to Escape.
+      await document.exitFullscreen().catch(() => {});
+    } else if (main.requestFullscreen && document.fullscreenEnabled !== false) {
+      try {
+        await main.requestFullscreen();
+      } catch {
+        fallback = true;
+      }
+    } else {
+      fallback = true;
+    }
+    sync();
+  });
+}
+
 export function initUI({ changeCups, toggleBrew, resetBrew, changeColor, setSound, setSpeed, retryModel }) {
+  initFullscreen();
   document.getElementById('retry-model').addEventListener('click', retryModel);
   document.getElementById('cup-dec').addEventListener('click', () => changeCups(-1));
   document.getElementById('cup-inc').addEventListener('click', () => changeCups(1));
