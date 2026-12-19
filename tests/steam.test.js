@@ -24,9 +24,11 @@ test('steam builds gradually, pauses, clears and restarts', async t => {
   const visible = () => steam.visible
     ? Array.from({ length: steam.geometry.instanceCount }, (_, i) => appearance.getW(i)).filter(a => a > 0)
     : [];
-  frame('heating', 15);
+  frame('heating', 32);
   assert.equal(visible().length, 0);
-  frame('heating', 16);
+  frame('brewing', 34.999);
+  assert.ok(!steam.visible);
+  frame('brewing', 35);
   assert.ok(visible().length > 0 && visible().length < 30);
   for (let i = 0; i < 80; i++) frame('brewing', 40);
   assert.equal(visible().length, 30);

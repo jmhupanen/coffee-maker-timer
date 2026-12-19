@@ -1,3 +1,5 @@
+import { HUM_START } from './timer.js';
+
 let audioCtx = null;
 let brew = null;
 const recordings = {};
@@ -76,7 +78,7 @@ export function startHum() {
   brew = { master: gainNode(1, output), rate: 1, warmup: null, drips: null };
 }
 
-export function updateBrewAudio({ phase, speed, remaining, paused }) {
+export function updateBrewAudio({ phase, elapsed, flow, speed, remaining, paused }) {
   if (!brew || paused || phase === 'done') return;
   const now = audioCtx.currentTime;
   const { master, warmup, drips } = brew;
@@ -86,11 +88,11 @@ export function updateBrewAudio({ phase, speed, remaining, paused }) {
     if (warmup) warmup.source.playbackRate.value = rate;
     if (drips) drips.source.playbackRate.value = rate;
   }
-  if (phase === 'heating' && !warmup && recordings.warmup) {
-    // Skip the quiet lead-in on short runs.
-    brew.warmup = startLoop(recordings.warmup, speed >= 5 ? 3 : 0);
+  if (elapsed >= HUM_START && !flow && !warmup && recordings.warmup) {
+    // Skip the quiet lead-in so the hum is audible at the measured onset.
+    brew.warmup = startLoop(recordings.warmup, 3);
   }
-  if ((phase === 'brewing' || phase === 'finishing') && !drips && recordings.drips) {
+  if (flow > 0 && !drips && recordings.drips) {
     brew.drips = startLoop(recordings.drips);
     if (warmup) {
       const gain = warmup.level.gain;
@@ -101,7 +103,7 @@ export function updateBrewAudio({ phase, speed, remaining, paused }) {
       warmup.source.stop(now + 1);
     }
   }
-  if (phase === 'finishing') master.gain.setTargetAtTime(remaining / 5, now, 0.01);
+  if (phase === 'finishing' && remaining <= 5) master.gain.setTargetAtTime(remaining / 5, now, 0.01);
 }
 
 function stopChime() {

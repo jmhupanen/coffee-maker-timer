@@ -14,9 +14,10 @@ test('reset cancels pending audio and a late model reflects the next completed b
 
   element('start-btn').click();
   await finishAudio();
+  t.mock.timers.tick(16000);
   tick();
   assert.equal(heaters.length, 1);
-  t.mock.timers.tick(228000);
+  t.mock.timers.tick(288000);
   assert.equal(drips.length, 0);
   for (const source of heaters) assert.equal(source.stop.mock.callCount(), 1);
   assert.equal(element('timer').textContent, '00:00');

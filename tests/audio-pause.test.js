@@ -24,7 +24,7 @@ test('pause and speed changes preserve the warm-up and finishing fade', async t 
   tick();
   assert.equal(heaters.length, 1);
   assert.equal(heaters[0].playbackRate.value, 2);
-  t.mock.timers.tick(4999);
+  t.mock.timers.tick(8999);
   tick();
   assert.equal(drips.length, 0);
   t.mock.timers.tick(1);
@@ -37,7 +37,7 @@ test('pause and speed changes preserve the warm-up and finishing fade', async t 
   assert.equal(drips[0].playbackRate.value, 2);
   toggle();
   toggle();
-  t.mock.timers.tick(98000);
+  t.mock.timers.tick(132000);
   tick();
   assert.equal(drips.length, 1);
   const master = drips[0].destination.destination;

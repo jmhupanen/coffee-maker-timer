@@ -8,7 +8,7 @@ beforeEach(() => {
   timer.changeCups(6 - timer.getState().cups);
 });
 
-for (const [cups, seconds] of [[1, 63], [6, 228], [10, 360]]) {
+for (const [cups, seconds] of [[1, 136], [5, 270], [6, 304], [10, 438]]) {
   test(`brew duration for ${cups} ${cups === 1 ? "cup" : "cups"} is ${seconds} seconds`, () => {
     timer.changeCups(cups - 6);
     const state = timer.getState();
@@ -28,22 +28,22 @@ test('cup selection clamps to 1–10 and locks during brewing', () => {
   assert.equal(timer.getState().cups, 10);
 });
 
-test('six cups heat for 30 seconds and finish in the last five seconds', () => {
+test('six cups start pumping at 33 seconds and finish over 69 seconds', () => {
   timer.start(0);
   for (const [ms, phase, changed] of [
-    [29999, 'heating', false],
-    [30000, 'brewing', true],
+    [32999, 'heating', false],
+    [33000, 'brewing', true],
     [129000, 'brewing', false],
-    [222999, 'brewing', false],
-    [223000, 'finishing', true],
-    [227999, 'finishing', false],
-    [228000, 'done', true],
+    [234999, 'brewing', false],
+    [235000, 'finishing', true],
+    [303999, 'finishing', false],
+    [304000, 'done', true],
   ]) {
     const state = timer.advance(ms);
     assert.equal(state.phase, phase, `at ${ms} ms`);
     assert.equal(state.phaseChanged, changed);
-    if (ms <= 30000) assert.equal(state.fill, 0);
-    if (ms === 129000) assert.equal(state.fill, 0.5);
+    if (ms <= 33000) assert.equal(state.fill, 0);
+    if (ms === 235000) assert.equal(state.tankCups, 0);
   }
   assert.equal(timer.getState().remaining, 0);
   assert.equal(timer.getState().fill, 1);
@@ -65,8 +65,8 @@ test('a speed change accounts for time since the last frame at the old speed', (
   timer.advance(41000);
   const state = timer.setSpeed(10, 61000);
   assert.equal(state.elapsed, 60);
-  assert.equal(state.remaining, 168);
+  assert.equal(state.remaining, 244);
   assert.equal(timer.advance(71000).elapsed, 160);
-  assert.equal(timer.advance(77799).phase, 'finishing');
-  assert.equal(timer.advance(77800).phase, 'done');
+  assert.equal(timer.advance(85399).phase, 'finishing');
+  assert.equal(timer.advance(85400).phase, 'done');
 });

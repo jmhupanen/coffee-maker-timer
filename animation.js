@@ -1,8 +1,7 @@
 import * as THREE from 'https://esm.sh/three@0.187.0';
-import { TANK_LEVELS } from './timer.js';
+import { CUPS_TO_COVER_BASE, TANK_LEVELS } from './timer.js';
 
 const TANK_DEPTH = 91;
-const CUPS_TO_COVER_BASE = 0.1;
 let tankVolume;
 
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
@@ -352,13 +351,13 @@ function setCoffeeLevel(brewedCups, volume) {
   coffeeSurfaceMesh.scale.set(radius * spread, Math.min(height / 0.015, 1), radius * spread);
 }
 
-export function updateFill({ cups, fill }) {
-  const waterFill = tankFill((1 - fill) * cups);
+export function updateFill({ cups, tankCups, fill }) {
+  const waterFill = tankFill(tankCups);
   if (coffeeMesh && carafeGroup) {
     const brewedCups = fill * cups;
     coffeeMesh.visible = brewedCups > 0;
     coffeeSurfaceMesh.visible = coffeeMesh.visible;
-    if (coffeeMesh.visible) setCoffeeLevel(brewedCups, tankVolume(tankFill(cups)) - tankVolume(waterFill));
+    if (coffeeMesh.visible) setCoffeeLevel(brewedCups, tankVolume(tankFill(cups)) * fill);
     // A shallow pool lets more amber light through.
     coffeeMesh.material.color.setHex(0x53200a).lerp(darkCoffee, 1 - Math.exp(-brewedCups * 1.5));
   }
@@ -432,15 +431,18 @@ function animateSurface(flow) {
   bubbles.instanceMatrix.needsUpdate = true;
 }
 
-function animateStream(flow) {
+const DRIP_SECONDS = 10;
+
+function animateStream(flow, remaining) {
   const { radialSegments, heightSegments } = stream.geometry.parameters;
   // The first ring vertex is the moving center of the coffee surface.
   const level = coffeeSurfaceMesh.visible
     ? coffeeSurfaceMesh.position.y + coffeeSurfaceGeo.attributes.position.getY(0) * coffeeSurfaceMesh.scale.y
     : coffeeMesh.position.y;
   const height = drops.position.y - (carafeGroup.position.y + level);
-  stream.visible = height > 0 && flow > 0.2;
-  drops.visible = height > 0 && flow > 0 && flow < 0.55;
+  const pouring = height > 0 && flow > 0;
+  stream.visible = pouring && remaining > DRIP_SECONDS;
+  drops.visible = pouring && remaining <= DRIP_SECONDS;
   if (stream.visible) {
     stream.scale.y = height;
     stream.position.y = drops.position.y - height / 2;
@@ -449,7 +451,7 @@ function animateStream(flow) {
       const t = row / heightSegments;
       const phase = t * 9 - animationTime * 17;
       const width = (0.014 - 0.006 * t) * (1 + 0.13 * Math.sin(phase)) *
-        THREE.MathUtils.smoothstep(flow, 0.2, 0.65);
+        Math.sqrt(flow);
       const drift = 0.003 * t * Math.sin(phase * 0.6);
       for (let i = 0; i <= radialSegments; i++) {
         const { sin, cos } = streamRing[i];
@@ -464,7 +466,8 @@ function animateStream(flow) {
   if (drops.visible) {
     for (let i = 0; i < drops.count; i++) {
       const age = (animationTime * 1.7 + i / drops.count) % 1;
-      const size = 0.013 * Math.min(1, age * 8, flow * 12);
+      // Keep individual drops visible until the last half second of drainage.
+      const size = 0.013 * Math.min(1, age * 8, remaining / 0.5);
       particle.position.set(0, -height * age * age, 0);
       particle.scale.set(size, size * (1 + age), size);
       particle.updateMatrix();
@@ -502,20 +505,18 @@ function animateSteam(active, dt) {
   offset.needsUpdate = appearance.needsUpdate = true;
 }
 
-export const STEAM_START = 15;
+const STEAM_START = 35;
 
-export function animate({ phase, elapsed, paused, remaining = 5, speed = 1 }) {
+export function animate({ phase, elapsed, paused, remaining, flow = 0, speed = 1 }) {
   if (!spray) return;
   // Cap long frame gaps before scaling. A speed change starts at this frame.
   const now = performance.now();
   const dt = lastFrame ? Math.min((now - lastFrame.time) / 1000, 0.1) * lastFrame.rate : 0;
   lastFrame = paused ? undefined : { time: now, rate: Math.min(speed, 5) };
   animationTime += dt;
-  const streamOn = phase === 'brewing' || phase === 'finishing';
-  const flow = phase === 'finishing' ? remaining / 5 : Number(phase === 'brewing');
   animateSurface(flow);
-  animateStream(flow);
-  animateSteam((phase === 'heating' && elapsed > STEAM_START) || streamOn, dt);
+  animateStream(flow, remaining);
+  animateSteam(elapsed >= STEAM_START && (phase === 'brewing' || phase === 'finishing'), dt);
 }
 
 export function resetAnimation() {

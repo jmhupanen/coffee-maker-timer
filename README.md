@@ -64,9 +64,24 @@ coffee-maker-timer/
 
 The app loads `moccamaster-optimized.glb` from the project root. To use a different model, place any GLTF/GLB file there and update the filename in [scene.js](scene.js). The scene auto-scales the model to fit and detects the carafe glass to position the coffee fill overlay.
 
+## Brew timing
+
+The five-cup Moccamaster run took 4:30 from switch-on to the last few drops.
+The hum began at 0:16, pumping at 0:33 and pouring at 0:38. Coffee covered
+the carafe bottom at 1:24. The tank held four cups at 1:07 and two at 2:08,
+then emptied at 3:21. The stream continued until 4:20, when it broke into
+individual drops for the final 10 seconds.
+
+The simulation starts steam at 0:35, between pumping and pouring.
+It interpolates between tank readings and estimates the initial
+puddle at 0.1 cup, then assumes steady flow until the tank empties and a
+gradual decline to zero afterward. Other batch sizes are estimates. They keep
+the startup and final drain times fixed and scale the pumping interval to
+33.6 seconds per cup, rounded to the nearest second for the whole batch.
+
 ## Audio
 
-The 30-second warm-up uses an edit of [Filter Coffee Machine.wav](https://freesound.org/people/walthamstow_walker/sounds/610024/) by walthamstow_walker (CC0). At brew speeds of 5× and faster, playback skips the quiet first three seconds.
+The heater uses an edit of [Filter Coffee Machine.wav](https://freesound.org/people/walthamstow_walker/sounds/610024/) by walthamstow_walker (CC0). Playback starts at 0:16 and skips the recording's quiet first three seconds.
 
 When the stream appears, the heater recording crossfades into `sounds/coffee-hum.mp3` over one second. If the heater file is unavailable, heating is silent. If the brew file is unavailable, the heater continues. The machine fades out during the final five seconds before the completion chime.
 

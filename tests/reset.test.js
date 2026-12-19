@@ -13,7 +13,7 @@ test('reset restores the selected batch during brewing and after completion', as
 
   function checkReset() {
     element('reset-btn').click();
-    assert.equal(element('timer').textContent, '04:54');
+    assert.equal(element('timer').textContent, '06:11');
     assert.equal(element('cup-count').textContent, '8');
     assert.equal(element('phase-label').textContent, 'Ready to brew');
     assert.equal(element('start-label').textContent, 'Start Brewing');
@@ -36,7 +36,7 @@ test('reset restores the selected batch during brewing and after completion', as
   t.mock.timers.tick(162000);
   tick();
   assert.equal(drips.length, 1);
-  assert.equal(element('timer').textContent, '02:12');
+  assert.equal(element('timer').textContent, '03:29');
   assert.equal(element('cup-inc').disabled, true);
   assert.equal(element('cup-dec').disabled, true);
   assert.equal(coffee.visible, true);
@@ -51,7 +51,7 @@ test('reset restores the selected batch during brewing and after completion', as
 
   element('start-btn').click();
   await finishAudio();
-  t.mock.timers.tick(294000);
+  t.mock.timers.tick(371000);
   assert.equal(element('timer').textContent, '00:00');
   assert.equal(element('start-label').textContent, 'Brew again');
   assert.ok(surface.position.y > halfway);

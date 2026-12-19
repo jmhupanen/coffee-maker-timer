@@ -9,7 +9,7 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
   const { updateFill, animate, resetAnimation } = await import('../animation.js');
   const [waterline] = water.children;
   for (const cups of [1, 6, 10]) {
-    updateFill({ cups, fill: 0.4 });
+    updateFill({ cups, tankCups: cups * 0.6, fill: 0.4 });
     assert.equal(waterline.morphTargetInfluences[0], water.morphTargetInfluences[0]);
     const rim = waterline.geometry.attributes.position;
     const empty = waterline.geometry.morphAttributes.position[0];
@@ -21,30 +21,30 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
 
   function frame(phase, remaining, paused = false) {
     t.mock.timers.tick(50);
-    animate({ phase, remaining, paused });
+    animate({ phase, remaining, flow: phase === 'brewing' ? 1 : remaining / 69, paused });
   }
   for (const fill of [0, 0.01, 0.4, 1]) {
-    updateFill({ cups: 10, fill });
-    frame('brewing', 10);
+    updateFill({ cups: 10, tankCups: 0, fill });
+    frame('brewing', 90);
     const halfLength = stream.geometry.parameters.height * stream.scale.y / 2;
     const level = fill ? surface.position.y + surface.geometry.attributes.position.getY(0) * surface.scale.y : -0.5;
     assert.ok(Math.abs(stream.position.y + halfLength - 1.96) < 1e-6);
     assert.ok(Math.abs(stream.position.y - halfLength - level) < 1e-6);
   }
   const { normal, position } = surface.geometry.attributes;
-  frame('brewing', 10);
+  frame('brewing', 90);
   const initial = normal.array.slice();
-  frame('brewing', 9);
+  frame('brewing', 89);
   assert.notDeepEqual(normal.array, initial);
   const reference = surface.geometry.clone();
   reference.computeVertexNormals();
   assert.deepEqual(normal.array, reference.attributes.normal.array);
   assert.ok(stream.visible && bubbles.visible && !drops.visible);
-  frame('brewing', 9, true);
+  frame('brewing', 89, true);
   const frozen = position.array.slice();
   const foam = bubbles.instanceMatrix.array.slice();
   t.mock.timers.tick(4000);
-  frame('brewing', 9, true);
+  frame('brewing', 89, true);
   assert.deepEqual(position.array, frozen);
   assert.deepEqual(bubbles.instanceMatrix.array, foam);
 
@@ -53,7 +53,7 @@ test('liquids follow the tank, freeze on pause and settle before completion', as
   let closestDrop = Infinity;
   for (let step = 0; step < 40; step++) {
     t.mock.timers.tick(5);
-    animate({ phase: 'finishing', remaining: 0.8 });
+    animate({ phase: 'finishing', remaining: 0.8, flow: 0.8 / 69 });
     const level = surface.position.y + position.getY(0) * surface.scale.y;
     for (let i = 0; i < drops.count; i++) {
       const matrix = drops.instanceMatrix.array;

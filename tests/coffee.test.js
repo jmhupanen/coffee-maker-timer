@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { test } from 'node:test';
 import { launch } from './app.js';
-import { finishLoading } from './scene.js';
+import { finishLoading, tick } from './scene.js';
+import * as timer from '../timer.js';
 
-test('coffee matches drained water volume and spreads across the fixed floor', async t => {
-  await launch(t);
-  const { coffee, surface, water } = finishLoading();
+test('coffee spreads across the base and continues filling after the tank empties', async t => {
+  const { element, notes } = await launch(t);
+  const { coffee, surface, water, stream, drops } = finishLoading();
   const { updateFill } = await import('../animation.js');
   const pos = coffee.geometry.attributes.position;
 
   function measure(fill) {
-    updateFill({ cups: 6, fill });
+    updateFill({ cups: 6, tankCups: 0, fill });
+    return dimensions();
+  }
+
+  function dimensions() {
     let foot = 0, rim = 0;
     for (let i = 0; i < pos.count; i++) {
       const y = coffee.position.y + pos.getY(i);
@@ -25,14 +30,21 @@ test('coffee matches drained water volume and spreads across the fixed floor', a
   }
 
   for (let cups = 1; cups <= 10; cups++) {
-    updateFill({ cups, fill: 0 });
+    timer.reset();
+    timer.changeCups(cups - timer.getState().cups);
+    updateFill(timer.getState());
     const initial = volume(water, 'z');
-    for (const fill of [0.0005, 0.01, 0.25, 0.5, 0.9, 1]) {
-      updateFill({ cups, fill });
+    timer.start(0);
+    const { totalTime } = timer.getState();
+    const checkpoints = [33, 38, 40, 56, 83, 84, 85, totalTime - 69, totalTime - 10, totalTime];
+    for (const seconds of checkpoints.sort((a, b) => a - b)) {
+      const state = timer.advance(seconds * 1000);
+      if (seconds === 84) assert.ok(Math.abs(state.fill * cups - 0.1) < 1e-9);
+      updateFill(state);
       const drained = initial - volume(water, 'z');
       const brewed = volume(coffee, 'y');
-      assert.ok(Math.abs(brewed - drained) < initial * 1e-6,
-        `${cups} cups at ${fill}: brewed ${brewed}, drained ${drained}`);
+      assert.ok(brewed <= drained + initial * 1e-6);
+      assert.ok(Math.abs(brewed - initial * state.fill) < initial * 1e-6);
     }
   }
 
@@ -49,6 +61,52 @@ test('coffee matches drained water volume and spreads across the fixed floor', a
   assert.ok(shallow.rim < full.rim);
   assert.deepEqual(measure(0.05), shallow);
   assert.deepEqual(measure(0.0005), first);
+
+  timer.reset();
+  timer.changeCups(6 - timer.getState().cups);
+  element('cup-dec').click();
+  assert.equal(element('timer').textContent, '04:30');
+  assert.equal(element('brew-time-hint').textContent, 'Total brew time: 4m 30s');
+  element('start-btn').click();
+  function at(seconds) {
+    t.mock.timers.tick(seconds * 1000 - Date.now());
+    tick();
+    return timer.getState();
+  }
+  assert.equal(at(33).tankCups, 5);
+  assert.ok(at(37).tankCups < 5);
+  assert.ok(!stream.visible && !coffee.visible);
+  at(38);
+  assert.ok(stream.visible && !coffee.visible);
+  at(47);
+  assert.ok(coffee.visible && dimensions().foot < full.foot);
+  at(56);
+  assert.ok(dimensions().foot < full.foot);
+  assert.equal(at(67).tankCups, 4);
+  at(83);
+  assert.ok(dimensions().foot < full.foot);
+  at(84);
+  assert.equal(dimensions().foot, full.foot);
+  assert.equal(at(128).tankCups, 2);
+  assert.equal(at(201).tankCups, 0);
+  assert.ok(!water.visible && stream.visible);
+  assert.equal(element('phase-label').textContent, 'Finishing…');
+  const level = surface.position.y;
+  at(235);
+  assert.ok(stream.visible && !drops.visible);
+  at(259.999);
+  assert.ok(stream.visible && !drops.visible);
+  at(260);
+  assert.ok(surface.position.y > level && !stream.visible && drops.visible);
+  assert.equal(notes.length, 0);
+  assert.equal(at(270).fill, 1);
+  assert.ok(!drops.visible && !stream.visible);
+  assert.equal(notes.length, 3);
+  element('start-btn').click();
+  assert.equal(element('timer').textContent, '04:30');
+  assert.ok(water.visible && !coffee.visible && !stream.visible);
+  assert.equal(at(540).phase, 'done');
+  assert.equal(notes.length, 6);
 });
 
 // Sum signed tetrahedra from the actual morphed triangles. Putting the

@@ -8,13 +8,14 @@ test('failed decoding keeps the heater running until completion', async t => {
   finishLoading();
   element('start-btn').click();
   await finishAudio(false);
+  t.mock.timers.tick(16000);
   tick();
   assert.equal(heaters.length, 1);
   t.mock.timers.tick(31000);
   tick();
   assert.equal(drips.length, 0);
   for (const source of heaters) assert.equal(source.stop.mock.callCount(), 0);
-  t.mock.timers.tick(197000);
+  t.mock.timers.tick(257000);
   for (const source of heaters) assert.equal(source.stop.mock.callCount(), 1);
   assert.equal(notes.length, 3);
 });
