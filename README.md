@@ -79,6 +79,11 @@ gradual decline to zero afterward. Other batch sizes are estimates. They keep
 the startup and final drain times fixed and scale the pumping interval to
 33.6 seconds per cup, rounded to the nearest second for the whole batch.
 
+The cup selector measures water added to the tank. The simulation assumes
+the grounds retain 12% of that water at a consistent coffee-to-water ratio.
+For example, five cups of water yield about 4.4 cups of coffee. This estimate
+affects the carafe level without changing tank drainage or brew time.
+
 ## Audio
 
 The heater uses an edit of [Filter Coffee Machine.wav](https://freesound.org/people/walthamstow_walker/sounds/610024/) by walthamstow_walker (CC0). Playback starts at 0:16 and skips the recording's quiet first three seconds.

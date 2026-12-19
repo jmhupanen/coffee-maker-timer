@@ -7,6 +7,7 @@ const BASE_COVERED = 84;
 const PUMP_DURATION = 201 - PUMP_START;
 const DRAIN_DURATION = 270 - 201;
 export const CUPS_TO_COVER_BASE = 0.1;
+const WATER_RETENTION_RATIO = 0.12;
 export const MIN_CUPS = 1;
 // Tank-local Y in mm at the floor and the 2, 4, 6, 8 and 10 cup lines in Measurements.
 export const TANK_LEVELS = [196.4, 210.987, 230.234, 249.094, 266.253, 282.563];
@@ -44,8 +45,10 @@ function coffeeFill(emptyAt, flow) {
   const steady = Math.max(0, emptyAt - BASE_COVERED);
   const drainLeft = Math.min(DRAIN_DURATION, emptyAt + DRAIN_DURATION - BASE_COVERED);
   const effectiveTime = steady + drainLeft ** 2 / (2 * DRAIN_DURATION);
-  if (elapsed < emptyAt) return puddle + (1 - puddle) * (elapsed - BASE_COVERED) / effectiveTime;
-  return 1 - (1 - puddle) * DRAIN_DURATION / 2 * flow ** 2 / effectiveTime;
+  const finalFill = 1 - WATER_RETENTION_RATIO;
+  const afterPuddle = finalFill - puddle;
+  if (elapsed < emptyAt) return puddle + afterPuddle * (elapsed - BASE_COVERED) / effectiveTime;
+  return finalFill - afterPuddle * DRAIN_DURATION / 2 * flow ** 2 / effectiveTime;
 }
 
 export function getState() {

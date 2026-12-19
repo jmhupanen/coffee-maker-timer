@@ -34,6 +34,7 @@ test('coffee spreads across the base and continues filling after the tank emptie
     timer.changeCups(cups - timer.getState().cups);
     updateFill(timer.getState());
     const initial = volume(water, 'z');
+    let previousVolume = 0;
     timer.start(0);
     const { totalTime } = timer.getState();
     const checkpoints = [33, 38, 40, 56, 83, 84, 85, totalTime - 69, totalTime - 10, totalTime];
@@ -43,9 +44,12 @@ test('coffee spreads across the base and continues filling after the tank emptie
       updateFill(state);
       const drained = initial - volume(water, 'z');
       const brewed = volume(coffee, 'y');
+      assert.ok(brewed >= previousVolume);
+      previousVolume = brewed;
       assert.ok(brewed <= drained + initial * 1e-6);
       assert.ok(Math.abs(brewed - initial * state.fill) < initial * 1e-6);
     }
+    assert.ok(Math.abs(previousVolume / initial - 0.88) < 1e-6);
   }
 
   const first = measure(0.0005);
@@ -99,7 +103,7 @@ test('coffee spreads across the base and continues filling after the tank emptie
   at(260);
   assert.ok(surface.position.y > level && !stream.visible && drops.visible);
   assert.equal(notes.length, 0);
-  assert.equal(at(270).fill, 1);
+  assert.equal(at(270).fill, 0.88);
   assert.ok(!drops.visible && !stream.visible);
   assert.equal(notes.length, 3);
   element('start-btn').click();

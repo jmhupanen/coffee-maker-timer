@@ -46,7 +46,7 @@ test('six cups start pumping at 33 seconds and finish over 69 seconds', () => {
     if (ms === 235000) assert.equal(state.tankCups, 0);
   }
   assert.equal(timer.getState().remaining, 0);
-  assert.equal(timer.getState().fill, 1);
+  assert.equal(timer.getState().fill, 0.88);
 });
 
 test('a long frame gap clamps progress and reports completion once', () => {
@@ -56,7 +56,7 @@ test('a long frame gap clamps progress and reports completion once', () => {
   assert.equal(state.phase, 'done');
   assert.equal(state.remaining, 0);
   assert.equal(state.progress, 1);
-  assert.equal(state.fill, 1);
+  assert.equal(state.fill, 0.88);
   assert.equal(timer.advance(901000), undefined);
 });
 
