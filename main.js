@@ -94,7 +94,7 @@ function tick() {
 }
 
 function renderBrew(state) {
-  if (state.phase === 'heating') {
+  if (state.phase === 'heating' && state.elapsed < timer.PIPE_FILL_START) {
     ui.showProgress(state);
     if (!state.paused) requestTick();
   } else {

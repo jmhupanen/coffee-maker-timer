@@ -1,6 +1,7 @@
 // Seconds from switch-on in the five-cup benchmark.
 export const HUM_START = 16;
-const PUMP_START = 33;
+export const PUMP_START = 33;
+export const PIPE_FILL_START = PUMP_START - 10;
 const POUR_START = 38;
 const BASE_COVERED = 84;
 const PUMP_DURATION = 201 - PUMP_START;

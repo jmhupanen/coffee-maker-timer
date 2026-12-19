@@ -1,11 +1,12 @@
 import * as THREE from 'https://esm.sh/three@0.187.0';
-import { CUPS_TO_COVER_BASE, TANK_LEVELS } from './timer.js';
+import { CUPS_TO_COVER_BASE, PIPE_FILL_START, PUMP_START, TANK_LEVELS } from './timer.js';
 
 const TANK_DEPTH = 91;
 let tankVolume;
 
 let coffeeMesh, coffeeSurfaceMesh, coffeeSurfaceGeo, carafeGroup;
 let waterMesh, bubbles, stream, drops;
+let pipe, column, air;
 const particle = new THREE.Object3D();
 let coffeeProfile, surfaceWaves;
 const darkCoffee = new THREE.Color(0x160702);
@@ -120,6 +121,62 @@ export function initAnimation({ scene, tank, modelScale, spray: sprayPosition, c
   scene.add(steam);
   resetSteam();
   waterMesh = buildTankWater(liquid, tank, modelScale);
+  buildPipeFlow(tank, liquid);
+}
+
+// Watr.Tank.003 has a 7 mm inner radius from Y 191 to 291 mm.
+const PIPE_HEIGHT = 100;
+const PIPE_RADIUS = 6.7;
+// Space the longer bubbles farther apart, with smaller ones in the gaps.
+const BUBBLE_OFFSETS = [0, 24, 41, 58, 82, 99, 116];
+const BUBBLE_PERIOD = 140;
+function buildPipeFlow(tank, liquid) {
+  pipe = new THREE.Group();
+  pipe.position.set(0, 0.1911, 0.14233);
+  pipe.scale.setScalar(0.001);
+  pipe.visible = false;
+  tank?.add(pipe);
+
+  column = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_RADIUS, PIPE_RADIUS, 1, 24),
+    new THREE.MeshPhysicalMaterial({
+      ...liquid, color: 0x519bc0, transparent: true, opacity: 0.48, depthWrite: false,
+    }));
+  column.renderOrder = 1;
+  air = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshPhysicalMaterial({
+    ...liquid, color: 0x86bed0, roughness: 0.05, transparent: true, opacity: 0.55, depthWrite: false,
+  }), BUBBLE_OFFSETS.length);
+  air.renderOrder = 2;
+  air.frustumCulled = false;
+  pipe.add(column, air);
+}
+
+function animatePipe(phase, elapsed) {
+  pipe.visible = phase === 'brewing' || (phase === 'heating' && elapsed > PIPE_FILL_START);
+  if (!pipe.visible) return;
+  const progress = (elapsed - PIPE_FILL_START) / (PUMP_START - PIPE_FILL_START);
+  const height = PIPE_HEIGHT * Math.min(1, progress);
+  column.scale.y = height;
+  column.position.y = height / 2;
+
+  air.visible = phase === 'brewing';
+  if (!air.visible) return;
+  const time = (elapsed - PUMP_START) * 1.8;
+  // Carry the bubbles together so the wide ones never pass through each other.
+  const travel = 2.5 + time * 105 + 2 * Math.sin(time * 9);
+  for (let i = 0; i < air.count; i++) {
+    const y = Math.min(height, Math.max(0, travel - BUBBLE_OFFSETS[i]) % BUBBLE_PERIOD);
+    const small = i % 3 === 2;
+    const radius = small ? 1.5 + i * 0.3 : PIPE_RADIUS;
+    const halfHeight = small ? radius * 1.2 : 10 + Math.sin(i * 2 + time * 4);
+    const scale = Math.min(1, y / halfHeight, (height - y) / halfHeight);
+    const angle = i * 2.4 + time * 3;
+    const offset = small ? 2.5 : 0;
+    particle.position.set(offset * Math.cos(angle), y, offset * Math.sin(angle));
+    particle.scale.set(radius, halfHeight, radius).multiplyScalar(scale);
+    particle.updateMatrix();
+    air.setMatrixAt(i, particle.matrix);
+  }
+  air.instanceMatrix.needsUpdate = true;
 }
 
 // Inner dimensions of Watr.Tank in millimetres, inset slightly from the walls.
@@ -514,12 +571,14 @@ export function animate({ phase, elapsed, paused, remaining, flow = 0, speed = 1
   const dt = lastFrame ? Math.min((now - lastFrame.time) / 1000, 0.1) * lastFrame.rate : 0;
   lastFrame = paused ? undefined : { time: now, rate: Math.min(speed, 5) };
   animationTime += dt;
+  animatePipe(phase, elapsed ?? PUMP_START);
   animateSurface(flow);
   animateStream(flow, remaining);
   animateSteam(elapsed >= STEAM_START && (phase === 'brewing' || phase === 'finishing'), dt);
 }
 
 export function resetAnimation() {
+  if (pipe) pipe.visible = false;
   lastFrame = undefined;
   animationTime = 0;
   if (stream) animateStream(0);

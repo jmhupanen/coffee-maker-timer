@@ -24,5 +24,6 @@ export function finishLoading() {
   const steam = scene.children.find(child => child.geometry?.isInstancedBufferGeometry);
   const stream = scene.children.find(child => child.geometry?.type === 'CylinderGeometry');
   const drops = scene.children.find(child => child.isInstancedMesh);
-  return { coffee, surface, bubbles, stream, drops, steam, water: tank.children[0] };
+  const [water, pipe] = tank.children;
+  return { coffee, surface, bubbles, stream, drops, steam, water, pipe };
 }
